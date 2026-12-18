@@ -22,7 +22,7 @@ def options(target: str) -> list[str]:
         if p.returncode:
             raise BuildError("Xcode's iOS SDK was not found. Open Xcode once, then see README step 2 (xcode-select)")
         # the full path: OpenBFME's build passes a bare SDK name straight to the compiler
-        return ["-DCMAKE_SYSTEM_NAME=iOS", f"-DCMAKE_OSX_SYSROOT={p.stdout.strip()}", "-DCMAKE_OSX_ARCHITECTURES=arm64",
+        return ["-DCMAKE_SYSTEM_NAME=iOS", "-DCMAKE_SYSTEM_PROCESSOR=arm64", f"-DCMAKE_OSX_SYSROOT={p.stdout.strip()}", "-DCMAKE_OSX_ARCHITECTURES=arm64",
                 f"-DCMAKE_OSX_DEPLOYMENT_TARGET={IOS_MINIMUM}"]
     if target == "android":
         ndk = next(iter(sorted((TOOLS / "ndk").glob("android-ndk-*"))), None)
