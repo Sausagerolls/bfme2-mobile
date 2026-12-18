@@ -1,4 +1,5 @@
 """Build OpenBFME's engine library for one target."""
+import platform
 import subprocess
 from pathlib import Path
 
@@ -8,6 +9,7 @@ from .tools import MAC, OPENBFME, ROOT, TOOLS
 BIN = OPENBFME / "godot/bin"
 OUTPUT = {
     "ios": "openbfme.ios.template_debug.arm64.dylib",
+    "macos": "openbfme.macos.template_debug.arm64.dylib",
     "android": "openbfme.android.template_debug.arm64.so",
     "windows": "openbfme.windows.template_debug.x86_64.dll",
 }
@@ -24,6 +26,10 @@ def options(target: str) -> list[str]:
         # the full path: OpenBFME's build passes a bare SDK name straight to the compiler
         return ["-DCMAKE_SYSTEM_NAME=iOS", "-DCMAKE_SYSTEM_PROCESSOR=arm64", f"-DCMAKE_OSX_SYSROOT={p.stdout.strip()}", "-DCMAKE_OSX_ARCHITECTURES=arm64",
                 f"-DCMAKE_OSX_DEPLOYMENT_TARGET={IOS_MINIMUM}"]
+    if target == "macos":
+        if not MAC or platform.machine() != "arm64":
+            raise BuildError("this needs a Mac with Apple silicon (M1 or later)")
+        return ["-DCMAKE_OSX_ARCHITECTURES=arm64"]
     if target == "android":
         ndk = next(iter(sorted((TOOLS / "ndk").glob("android-ndk-*"))), None)
         if ndk is None:

@@ -26,7 +26,7 @@ def main() -> int:
         x.add_argument("--game", type=Path, help="BFME2 folder")
         x.add_argument("--rotwk", type=Path, help="Rise of the Witch-king folder")
     e = sub.add_parser("engine", help="build the engine library")
-    e.add_argument("target", choices=("ios", "android", "windows"))
+    e.add_argument("target", choices=("ios", "macos", "android", "windows"))
     b = sub.add_parser("app", help="make the Android app or the Xcode project")
     b.add_argument("target", choices=("ios", "android"))
     b.add_argument("--team", default="", help="iOS: your Apple Team ID")

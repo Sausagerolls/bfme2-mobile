@@ -24,7 +24,7 @@ project, not affiliated with or endorsed by EA, the OpenBFME team or any rights 
 
 **Computer and accounts**
 
-- [ ] A Mac that runs a current version of Xcode, with about 80 GB free
+- [ ] A Mac with Apple silicon (M1 or later) that runs a current version of Xcode, with about 80 GB free
 - [ ] [Xcode](https://apps.apple.com/app/xcode/id497799835), opened once so it installs its iOS components
 - [ ] An Apple Account, added in Xcode > Settings > Accounts. A free one is enough to test on your own
       device, but the app stops opening after 7 days until you install it again. The paid Apple Developer
@@ -84,6 +84,7 @@ If `xcode-select -p` prints a CommandLineTools path, run
 
 **3. Build the engine and the Xcode project**
 
+    python -m bfmeport engine macos   # Godot needs this copy to export the project
     python -m bfmeport engine ios
     python -m bfmeport app ios --team YOURTEAMID --bundle-id com.yourname.bfme
     open out/xcode/bfme.xcodeproj

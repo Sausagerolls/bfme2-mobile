@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -19,6 +22,7 @@ jobs:
       - run: python -m unittest discover -s tests -t .
       - run: python -m bfmeport setup
       - run: toolchain/godot/Godot.app/Contents/MacOS/Godot --headless --path phone -s tests/run.gd
+      - run: python -m bfmeport engine macos
       - run: python -m bfmeport engine ios
       - run: python -m bfmeport app ios --team ABCDE12345 --bundle-id org.example.bfme
       - run: cat out/app-ios.log || true

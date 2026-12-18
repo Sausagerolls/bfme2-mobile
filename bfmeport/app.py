@@ -138,8 +138,7 @@ def export(project: Path, name: str, target: Path, log: Path, env: dict | None =
                            encoding="utf-8", errors="replace", env=env)
         text += p.stdout + p.stderr
     log.write_text(text, encoding="utf-8")
-    return [x for x in text.splitlines() if re.search(r"error:.*(parse|compile|script|library|\.so|\.dylib|export|project)", x, re.I)
-            and not (name == "iOS" and "dynamic library not found" in x.lower())]
+    return [x for x in text.splitlines() if re.search(r"error:.*(parse|compile|script|library|\.so|\.dylib|export|project)", x, re.I)]
 
 
 def fail_if(errors: list[str], log: Path) -> None:
@@ -183,6 +182,7 @@ def build_ios(out: Path, team: str, bundle: str) -> dict:
     if not re.fullmatch(r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+", bundle):
         raise BuildError("the bundle id must look like com.example.bfme")
     need("ios")
+    need("macos")   # Godot loads this copy to read the project while exporting
     out = out.resolve()
     project = assemble(out / "app-ios", "ios", IOS % {"team": team, "bundle": bundle, "minimum": IOS_MINIMUM})
     folder, log = out / "xcode", out / "app-ios.log"
