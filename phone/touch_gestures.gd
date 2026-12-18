@@ -8,7 +8,7 @@ const TWO_FINGER_TAP_TIME := 0.30
 const TWIST_START := deg_to_rad(8.0)   # below this a pinch never turns the camera
 const PINCH_START := 1.06
 
-enum Mode { IDLE, PENDING, PAN, BOX, HOLD, POINTER, TWO, WAIT_RELEASE }
+enum Mode { IDLE, PENDING, PAN, BOX, HOLD, POINTER, TWO, WAIT_RELEASE, LIST, SCROLL }
 
 var slop := 12.0               # pixels a resting finger may wander; set from the screen density
 var actions: Array[Dictionary] = []
@@ -27,6 +27,7 @@ var _zooming := false
 var _twisting := false
 var _two_center := Vector2.ZERO
 var _two_origin := Vector2.ZERO
+var _menu := false             # two fingers may take over from a press, to enlarge the menu
 
 
 func take() -> Array[Dictionary]:
@@ -42,19 +43,27 @@ func _emit(kind: String, at: Vector2, extra := {}) -> void:
 
 
 ## on_map: the finger landed on the battlefield, not on a button or menu
-func touch(index: int, at: Vector2, down: bool, now: float, on_map: bool) -> void:
+## menu: "" in a battle; otherwise what is under the finger in a menu: "list" or anything else
+func touch(index: int, at: Vector2, down: bool, now: float, on_map: bool, menu := "") -> void:
 	if down:
 		_points[index] = at
 		if _points.size() == 1:
 			_first = index
 			_start = at
 			_start_time = now
-			if on_map:
+			_menu = menu != ""
+			if menu == "list":
+				mode = Mode.LIST          # a tap picks a row, a drag scrolls
+			elif on_map:
 				mode = Mode.PENDING
 			else:
 				mode = Mode.POINTER
 				_emit("press", at)
 		elif _points.size() == 2 and mode in [Mode.PENDING, Mode.PAN, Mode.HOLD]:
+			_begin_two(now)
+		elif _points.size() == 2 and _menu and mode in [Mode.POINTER, Mode.LIST, Mode.SCROLL]:
+			if mode == Mode.POINTER:
+				_emit("abort", _start)
 			_begin_two(now)
 		elif mode == Mode.TWO:
 			mode = Mode.WAIT_RELEASE      # a third finger: stop rather than guess
@@ -69,6 +78,8 @@ func touch(index: int, at: Vector2, down: bool, now: float, on_map: bool) -> voi
 			_emit("tap", _start, {"double": twice})
 			_last_tap = _start
 			_last_tap_time = -10.0 if twice else now
+		Mode.LIST:
+			_emit("tap", _start, {"double": false})
 		Mode.BOX, Mode.POINTER:
 			if index != _first:
 				return                        # an extra finger came and went
@@ -95,6 +106,12 @@ func drag(index: int, at: Vector2, now: float) -> void:
 				_emit("pan", at, {"delta": at - _start})
 		Mode.PAN:
 			_emit("pan", at, {"delta": at - before})
+		Mode.LIST:
+			if at.distance_to(_start) > slop:
+				mode = Mode.SCROLL
+				_emit("scroll", _start, {"delta": at.y - _start.y})
+		Mode.SCROLL:
+			_emit("scroll", _start, {"delta": at.y - before.y})
 		Mode.HOLD:
 			if at.distance_to(_start) > slop:
 				mode = Mode.BOX

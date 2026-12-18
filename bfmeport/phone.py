@@ -10,6 +10,7 @@ from .errors import InstallError
 
 POLICIES = Path(__file__).resolve().parent.parent / "openbfme/engine/data/retail-archives"
 EXTRA = {".vp6", ".ani", ".cur"}  # movies and cursors: not pinned by the engine
+NAMED = {"gi.dat"}                 # names the save folder; without it the game cannot save
 GAMES = {
     "bfme2": ("The Battle for Middle-earth II 1.06", "bfme2-106",
               r"SOFTWARE\WOW6432Node\Electronic Arts\Electronic Arts\The Battle for Middle-earth II"),
@@ -75,7 +76,9 @@ def plan(game: str, root: Path, policy: dict) -> tuple[list[dict], list[str]]:
     problems += [f"{title}: {r} is not part of the original game (a mod?)"
                  for r in sorted(disk) if r.endswith(".big") and r not in known]
     files += [{"src": p, "dst": f"{game}/{p.relative_to(root).as_posix()}", "md5": None, "loose": False}
-              for r, p in sorted(disk.items()) if p.suffix.lower() in EXTRA]
+              for r, p in sorted(disk.items()) if p.suffix.lower() in EXTRA or r in NAMED]
+    if game == "rotwk" and "gi.dat" not in disk:
+        problems.append(f"{title}: gi.dat is missing")
     return files, problems
 
 

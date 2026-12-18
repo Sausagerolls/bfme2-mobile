@@ -11,6 +11,7 @@ OUTPUT = {
     "ios": "openbfme.ios.template_debug.arm64.dylib",
     "macos": "openbfme.macos.template_debug.arm64.dylib",
     "android": "openbfme.android.template_debug.arm64.so",
+    "android-emulator": "openbfme.android.template_debug.x86_64.so",
     "windows": "openbfme.windows.template_debug.x86_64.dll",
 }
 IOS_MINIMUM = "16.0"  # oldest device version
@@ -34,11 +35,11 @@ def options(target: str) -> list[str]:
         if not MAC or platform.machine() != "arm64":
             raise BuildError("this needs a Mac with Apple silicon (M1 or later)")
         return ["-DCMAKE_OSX_ARCHITECTURES=arm64"]
-    if target == "android":
+    if target in ("android", "android-emulator"):
         ndk = next(iter(sorted((TOOLS / "ndk").glob("android-ndk-*"))), None)
         if ndk is None:
             raise BuildError("unpack the Android NDK r28c into toolchain/ndk")
-        return [f"-DCMAKE_TOOLCHAIN_FILE={(ndk / 'build/cmake/android.toolchain.cmake').as_posix()}", "-DANDROID_ABI=arm64-v8a",
+        return [f"-DCMAKE_TOOLCHAIN_FILE={(ndk / 'build/cmake/android.toolchain.cmake').as_posix()}", f"-DANDROID_ABI={'arm64-v8a' if target == 'android' else 'x86_64'}",
                 "-DANDROID_PLATFORM=android-28", "-DANDROID_STL=c++_static"]
     llvm = (TOOLS / "llvm/bin").as_posix()
     return [f"-DCMAKE_C_COMPILER={llvm}/x86_64-w64-mingw32-clang.exe", f"-DCMAKE_CXX_COMPILER={llvm}/x86_64-w64-mingw32-clang++.exe",

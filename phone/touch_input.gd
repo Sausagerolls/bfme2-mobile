@@ -4,14 +4,27 @@
 extends Node
 
 const Gestures := preload("touch_gestures.gd")
+const Menu := preload("touch_menu.gd")
+const LOOK_EVERY := 0.15       # seconds between looks at a menu
+const SCROLL_MM := 4.0         # a list moves one notch for this much finger
 const PAN_UNITS := 40.0        # InGameHudNode::trackpad_pan multiplies its input by this
 
 var gestures := Gestures.new()
+var menu := Menu.new()
+var menu_source := Callable()  # returns OpenBFME's menu player while a menu is up, or null
+var keyboard := Callable(_show_keyboard)
+var dpi := 0.0                 # 0: unknown
+var _look_due := 0.0
+var _scrolled := 0.0
+var _typing := false
+var _field := Rect2()            # the text field being typed in, on the canvas
+var _keyboard_up := false
 var dock: CanvasLayer = null   # the enlarged buttons, if any
 var _dock_finger := -1
 var _dock_item := {}
 var _dock_time := 0.0
 var _dock_held := false
+var _ignored := {}             # the finger that closed the help card
 var _shift := {}               # finger -> correction, for a touch that landed beside a small control
 var hud_source := Callable()   # returns the in-game screen, or null in menus
 var _clock := Callable(func() -> float: return Time.get_ticks_msec() / 1000.0)
@@ -23,12 +36,19 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS     # menus opened over a paused game still need touch
 	process_priority = -100
 	Input.emulate_mouse_from_touch = false      # otherwise every touch would also arrive as a click
+	if OS.has_feature("mobile"):
+		dpi = DisplayServer.screen_get_dpi()
 	gestures.slop = maxf(12.0, DisplayServer.screen_get_dpi() * 0.07)   # about 2 mm
 
 
 func _hud() -> Object:
 	var h: Variant = hud_source.call() if hud_source.is_valid() else null
 	return h if is_instance_valid(h) else null
+
+
+func _menu() -> Object:
+	var m: Variant = menu_source.call() if menu_source.is_valid() else null
+	return m if is_instance_valid(m) else null
 
 
 ## A zero pan is accepted only where the camera may move: over the battlefield, with no menu open.
@@ -42,10 +62,20 @@ func _input(event: InputEvent) -> void:
 		if event.canceled:
 			_let_go()
 		elif not _dock_touch(event):
-			if event.pressed and dock != null and gestures.mode == Gestures.Mode.IDLE:
-				_shift[event.index] = dock.snap(event.position) - event.position
+			var shell := _menu()
+			var under := "none" if shell != null else ""
+			if event.pressed and gestures.mode == Gestures.Mode.IDLE:
+				_scrolled = 0.0
+				if shell != null:
+					var aim := menu.aim(shell, event.position)
+					_shift[event.index] = aim.at - event.position
+					if aim.kind != "":
+						under = aim.kind
+					_type_into(aim)
+				elif dock != null:
+					_shift[event.index] = dock.snap(event.position) - event.position
 			var at: Vector2 = event.position + _shift.get(event.index, Vector2.ZERO)
-			gestures.touch(event.index, at, event.pressed, _clock.call(), event.pressed and _on_map(at))
+			gestures.touch(event.index, at, event.pressed, _clock.call(), event.pressed and shell == null and _on_map(at), under)
 			if not event.pressed:
 				_shift.erase(event.index)
 	elif event is InputEventScreenDrag:
@@ -60,6 +90,15 @@ func _input(event: InputEvent) -> void:
 func _dock_touch(event: InputEventScreenTouch) -> bool:
 	if dock == null:
 		return false
+	if dock._help != null:
+		if event.pressed and _dock_finger == -1 and gestures.mode == Gestures.Mode.IDLE:
+			dock.close_help()
+			_ignored[event.index] = true
+		return true
+	if _ignored.has(event.index):
+		if not event.pressed:
+			_ignored.erase(event.index)
+		return true
 	if event.pressed:
 		if _dock_finger != -1 or gestures.mode != Gestures.Mode.IDLE:
 			return false
@@ -77,7 +116,12 @@ func _dock_touch(event: InputEventScreenTouch) -> bool:
 	dock.press("")
 	dock.visible = true
 	# a short press that ends on the same button; a long one only showed its description
-	if not _dock_held and dock.pick(event.position).get("id", "") == _dock_item.id:
+	if dock.pick(event.position).get("id", "") != _dock_item.id:
+		pass
+	elif _dock_item.has("text"):
+		dock.run(_dock_item.id, _dock_held)
+		return true
+	elif not _dock_held:
 		_perform({"kind": "tap", "at": _dock_item.source, "double": false})
 	# leave the small button, or its description would stay open; a building to place then shows mid-screen
 	_perform({"kind": "hold", "at": get_viewport().get_visible_rect().size * Vector2(0.5, 0.42)})
@@ -98,12 +142,74 @@ func _notification(what: int) -> void:
 		_let_go()
 
 
-func _process(_delta: float) -> void:
+## Android's Back button or gesture: what Escape does on a PC (close this menu, or open the pause menu).
+func back() -> void:
+	if dock != null and dock.close_help():
+		return
+	for down in [true, false]:
+		var e := InputEventKey.new()
+		e.keycode = KEY_ESCAPE
+		e.physical_keycode = KEY_ESCAPE
+		e.pressed = down
+		_queue.append(e)
+
+
+func _type_into(aim: Dictionary) -> void:
+	if aim.kind == "entry":
+		_typing = true
+		_field = aim.rect
+		keyboard.call(true, aim.text)
+	elif _typing:
+		_typing = false
+		keyboard.call(false, "")
+
+
+func _show_keyboard(show: bool, text: String) -> void:
+	if not DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
+		return
+	if show:
+		DisplayServer.virtual_keyboard_show(text, Rect2(), DisplayServer.KEYBOARD_TYPE_DEFAULT, 40, text.length(), text.length())
+	else:
+		DisplayServer.virtual_keyboard_hide()
+
+
+func _tend_menu(delta: float) -> void:
+	var shell := _menu()
+	menu.view = get_viewport().get_visible_rect().size
+	menu.mm = Menu.pixels_per_mm(menu.view, dpi, get_viewport().get_screen_transform().get_scale().y)
+	if shell == null:
+		menu.reset()
+		if _typing:
+			_type_into({"kind": ""})
+	else:
+		_look_due -= delta
+		if _look_due <= 0.0 and gestures.mode == Gestures.Mode.IDLE and _queue.is_empty():
+			_look_due = LOOK_EVERY
+			menu.look(shell)
+		menu.step(delta)
+	if _typing:                               # keep the field above the phone's keyboard
+		var covered := DisplayServer.virtual_keyboard_get_height() / maxf(get_viewport().get_screen_transform().get_scale().y, 0.01)
+		_keyboard_up = _keyboard_up or covered > 0.0
+		if covered <= 0.0 and _keyboard_up:     # closed with the keyboard's own button
+			_typing = false
+			_keyboard_up = false
+		menu.lift = menu.lift_for(_field, covered)
+	else:
+		_keyboard_up = false
+		menu.lift = 0.0
+	var drawn := menu.now.translated(Vector2(0, -menu.lift))
+	if get_viewport().canvas_transform != drawn:
+		get_viewport().canvas_transform = drawn
+
+
+func _process(delta: float) -> void:
+	_tend_menu(delta)
 	gestures.tick(_clock.call())
 	if _dock_finger != -1 and not _dock_held and _clock.call() - _dock_time >= Gestures.HOLD_TIME:
 		_dock_held = true
-		dock.visible = false                  # the description opens underneath
-		_move(_dock_item.source)              # the game shows the description of what the pointer rests on
+		if not _dock_item.has("text"):
+			dock.visible = false              # the description opens underneath
+			_move(_dock_item.source)              # the game shows the description of what the pointer rests on
 	for a in gestures.take():
 		_perform(a)
 	# at most one button change per frame, as a real mouse gives: the game looks at what is under the pointer between them
@@ -112,13 +218,32 @@ func _process(_delta: float) -> void:
 		if e is InputEventMouseButton:
 			_held = e.pressed and e.button_index == MOUSE_BUTTON_LEFT
 		get_viewport().push_input(e, true)
-		if e is InputEventMouseButton:
+		# except the right button: the game ignores a right click that lasts longer than a moment, whatever the frame rate
+		if e is InputEventMouseButton and not (e.button_index == MOUSE_BUTTON_RIGHT and e.pressed):
 			break
 
 
 func _perform(a: Dictionary) -> void:
 	var at: Vector2 = a.at
 	var h := _hud()
+	var shell := _menu()
+	if shell != null:
+		match a.kind:
+			"pan":
+				menu.pan(a.delta)
+				return
+			"zoom":
+				menu.pinch(a.factor, at)
+				return
+			"rotate", "cancel":
+				return
+			"scroll":
+				_scroll(a.delta, menu.to_canvas(at))
+				return
+			"abort":
+				pass
+			_:
+				at = menu.to_canvas(at)
 	if h != null and a.kind in ["tap", "press", "cancel", "hold"]:
 		# A tap must give orders, and a finger near the edge must not scroll. OpenBFME puts the options screen's values back
 		# whenever it applies its options, so say it each time.
@@ -152,6 +277,16 @@ func _perform(a: Dictionary) -> void:
 		"rotate":
 			if h != null:
 				h.trackpad_rotate(rad_to_deg(a.radians), at)
+
+
+func _scroll(delta: float, at: Vector2) -> void:
+	_scrolled += delta / (SCROLL_MM * menu.mm)
+	while absf(_scrolled) >= 1.0:
+		var button := MOUSE_BUTTON_WHEEL_UP if _scrolled > 0.0 else MOUSE_BUTTON_WHEEL_DOWN   # the list follows the finger
+		_scrolled -= signf(_scrolled)
+		_move(at)
+		_button(button, true, at)
+		_button(button, false, at)
 
 
 func _move(at: Vector2) -> void:

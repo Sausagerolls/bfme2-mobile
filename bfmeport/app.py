@@ -8,12 +8,13 @@ from pathlib import Path
 
 from .engine import BIN, IOS_MINIMUM, OUTPUT
 from .errors import BuildError
+from .scripts import make_loadable
 from .tools import OPENBFME, ROOT, TOOLS, godot
 
 SOURCE = OPENBFME / "godot"
 PACKAGE = "org.bfmeport.phone"
 # the name inside the app; Android only packs libraries whose names start with "lib"
-PACKED = {"android": "libopenbfme.so", "ios": "libopenbfme.dylib"}
+PACKED = {"android": "libopenbfme.so", "android-emulator": "libopenbfme.so", "ios": "libopenbfme.dylib"}
 ANDROID = '''[preset.0]
 name="Android"
 platform="Android"
@@ -75,22 +76,24 @@ def replace_once(text: str, old: str, new: str) -> str:
     return text.replace(old, new)
 
 
-def assemble(dest: Path, platform: str | None, preset: str = "", testing: bool = False) -> Path:
+def assemble(dest: Path, platform: str | None, preset: str = "", testing: str = "") -> Path:
     shutil.rmtree(dest, ignore_errors=True)
-    shutil.copytree(SOURCE, dest, ignore=shutil.ignore_patterns(".godot", "*.debug", "*.pdb", "*.cpp", OUTPUT["android"], OUTPUT["ios"]))
+    shutil.copytree(SOURCE, dest, ignore=shutil.ignore_patterns(".godot", "*.debug", "*.pdb", "*.cpp", OUTPUT["android"], OUTPUT["android-emulator"], OUTPUT["ios"]))
     shutil.copytree(ROOT / "phone", dest / "phone", ignore=shutil.ignore_patterns(".godot", "tests", "project.godot"))
+    make_loadable(dest)
     if platform:
         shutil.copy2(BIN / OUTPUT[platform], dest / "bin" / PACKED[platform])
     if testing:
-        shutil.copy2(ROOT / "phone/tests/real_game.gd", dest / "phone/real_game.gd")
+        shutil.copy2(ROOT / "phone/tests" / testing, dest / "phone/real_game.gd")
     project = dest / "project.godot"
     text = project.read_text(encoding="utf-8")
     text = replace_once(text, "[autoload]\n", '[autoload]\n\nPhone="*res://phone/phone.gd"' + ('\nTouchTest="*res://phone/real_game.gd"' if testing else ""))
     text = replace_once(text, 'config/name="OpenBFME"\n', 'config/name="OpenBFME"\nconfig/icon="res://phone/icon.png"\n')
     text = replace_once(text, "window/size/viewport_height=720\n", "window/size/viewport_height=720\nwindow/handheld/orientation=4\n")
+    text = replace_once(text, 'config/name="OpenBFME"\n', 'config/name="OpenBFME"\nconfig/quit_on_go_back=false\n')
     project.write_text(text, encoding="utf-8", newline="\n")
     ext = dest / "openbfme.gdextension"
-    lines = "".join(f'{platform}.{k}.arm64 = "res://bin/{PACKED[platform]}"\n' for k in ("debug", "release")) if platform else ""
+    lines = "".join(f'{platform.split("-")[0]}.{k}.{"x86_64" if "emulator" in platform else "arm64"} = "res://bin/{PACKED[platform]}"\n' for k in ("debug", "release")) if platform else ""
     ext.write_text(replace_once(ext.read_text(encoding="utf-8"), "[libraries]\n", "[libraries]\n\n" + lines), encoding="utf-8", newline="\n")
     (dest / "export_presets.cfg").write_text(preset, encoding="utf-8", newline="\n")
     return dest
@@ -111,20 +114,25 @@ def configure_godot() -> dict:
     return env
 
 
-def touch_test(out: Path, bfme2: Path, rotwk: Path, size: str = "1600x720") -> dict:
+def touch_test(out: Path, bfme2: Path, rotwk: Path, size: str = "1600x720", menus: bool = False) -> dict:
     """Play a real skirmish on this PC with simulated touches. Settings and saves go to a scratch folder."""
+    bfme2, rotwk = bfme2.resolve(), rotwk.resolve()  # the game runs in another folder
     out = out.resolve()
-    project, user, shots = assemble(out / "touchtest", None, testing=True), out / "touchtest-user", out / "touchtest-shots"
+    project, user, shots = assemble(out / "touchtest", None, testing="real_menu.gd" if menus else "real_game.gd"), out / "touchtest-user", out / "touchtest-shots"
     for d in (user, shots):
         shutil.rmtree(d, ignore_errors=True)
         d.mkdir(parents=True)
     env = {**configure_godot(), "BFME2_INSTALL": str(bfme2), "ROTWK_INSTALL": str(rotwk)}
     subprocess.run([godot(), "--headless", "--path", project, "--import"], capture_output=True, env=env, timeout=300)
+    p = subprocess.run([godot(), "--headless", "--path", project, "--check-only", "-s", "res://phone/real_game.gd"], capture_output=True, text=True, env=env, timeout=120)
+    if p.returncode:
+        raise BuildError("the test script does not load:\n" + p.stderr[-600:])
     env |= {"APPDATA": str(user), "LOCALAPPDATA": str(user)}
     log = out / "touchtest.log"
+    battle = [] if menus else ["--auto", "--advance=600", "--seed=7", "--start-spot=0"]
     with open(log, "w", encoding="utf-8") as f:
         code = subprocess.run([godot(), "--path", project, "--rendering-method", "mobile", "--windowed", "--resolution", size, "--",
-                               "--auto", "--advance=600", "--seed=7", "--start-spot=0", "--classic-mouse", "--touch-test", f"--touch-shots={shots}"],
+                               *battle, "--classic-mouse", "--touch-test", f"--touch-shots={shots}"],
                               stdout=f, stderr=subprocess.STDOUT, env=env, timeout=540).returncode
     lines = [x for x in log.read_text(encoding="utf-8", errors="replace").splitlines() if x.startswith("TOUCH")]
     return {"exit": code, "results": lines, "pictures": str(shots)}
@@ -155,16 +163,19 @@ def game_files(names) -> list[str]:
     return [f"game file in the app: {n}" for n in names if n.lower().endswith((".big", ".w3d", ".vp6", ".dat", ".exe", ".dll"))]
 
 
-def build_android(out: Path) -> dict:
+def build_android(out: Path, emulator: bool = False) -> dict:
     need("android")
     out = out.resolve()
-    project, apk, log = assemble(out / "app-android", "android", ANDROID), out / "bfme-phone-test.apk", out / "app-android.log"
+    project, apk, log = assemble(
+        out / "app-android", "android-emulator" if emulator else "android",
+        ANDROID.replace("arm64-v8a=true", "arm64-v8a=false").replace("x86_64=false", "x86_64=true") if emulator else ANDROID,
+    ), out / ("bfme-emulator-test.apk" if emulator else "bfme-phone-test.apk"), out / "app-android.log"
     apk.unlink(missing_ok=True)
     errors = export(project, "Android", apk, log, configure_godot())
     if apk.exists():
         with zipfile.ZipFile(apk) as z:
             names = z.namelist()
-        if f"lib/arm64-v8a/{PACKED['android']}" not in names:
+        if f"lib/{'x86_64' if emulator else 'arm64-v8a'}/{PACKED['android']}" not in names:
             errors.append("the engine library is missing from the app")
         errors += game_files(names)
     else:

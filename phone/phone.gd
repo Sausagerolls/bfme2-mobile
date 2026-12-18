@@ -14,6 +14,9 @@ static func missing_parts(folder: String) -> PackedStringArray:
 	return out
 
 
+var _touch: Node = null
+
+
 func _enter_tree() -> void:
 	var on_phone := OS.has_feature("android") or OS.has_feature("ios")
 	# This is an unofficial build: send OpenBFME's servers no crash reports, update checks or player counts.
@@ -21,8 +24,11 @@ func _enter_tree() -> void:
 	OS.set_environment("OPENBFME_NO_UPDATE_CHECK", "1")
 	OS.set_environment("OPENBFME_NO_ONLINE_COUNT", "1")
 	if on_phone:
-		# iOS: the app's Documents folder, which Finder and the Files app can open
-		var folder := ANDROID_FOLDER if OS.has_feature("android") else OS.get_user_data_dir().path_join("game")
+		first_settings(OS.get_user_data_dir().path_join("openbfme-display.cfg"))
+		# the app's own storage: Documents on iOS, and where `bfmeport install` puts them on Android
+		var folder := OS.get_user_data_dir().path_join("game")
+		if OS.has_feature("android") and not missing_parts(folder).is_empty():
+			folder = ANDROID_FOLDER
 		var missing := missing_parts(folder)
 		print("PHONE game files in ", folder, " missing: ", missing)
 		if missing.is_empty():
@@ -34,10 +40,39 @@ func _enter_tree() -> void:
 	if on_phone or OS.get_cmdline_user_args().has("--touch-test"):
 		var touch := TouchInput.new()
 		touch.hud_source = _find_hud
+		touch.menu_source = _find_menu
 		touch.dock = TouchDock.new()
 		touch.dock.hud_source = _find_hud
+		_touch = touch
 		add_child(touch)
 		add_child(touch.dock)
+
+
+## OpenBFME's menu player while a menu has the input.
+func _find_menu() -> Object:
+	var scene := get_tree().current_scene
+	if scene == null or not "_shell" in scene:
+		return null
+	var shell: Variant = scene.get("_shell")
+	return shell if is_instance_valid(shell) and shell.is_booted() and shell.modal_menu() else null
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and _touch != null:
+		_touch.back()
+	elif what == NOTIFICATION_APPLICATION_PAUSED and _find_hud() != null and _find_menu() == null and _touch != null:
+		_touch.back()                         # a call or another app: the battle waits at the pause menu
+
+
+## Start on OpenBFME's low graphics preset: smaller textures, fewer effects. The player can change it in Options.
+static func first_settings(file: String) -> void:
+	if FileAccess.file_exists(file):
+		return
+	var c := ConfigFile.new()
+	var start := {"preset": "low", "probe": "low", "render_scale": 0.7, "scaler": "bilinear", "max_fps": 60}
+	for k in start:
+		c.set_value("display", k, start[k])
+	c.save(file)
 
 
 func _find_hud() -> Object:

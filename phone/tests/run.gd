@@ -4,6 +4,7 @@ extends SceneTree
 const Gestures := preload("../touch_gestures.gd")
 const TouchInput := preload("../touch_input.gd")
 const TouchDock := preload("../touch_dock.gd")
+const Menu := preload("../touch_menu.gd")
 var failed := 0
 var checks := 0
 
@@ -102,7 +103,49 @@ func _initialize() -> void:
 	g.touch(0, P, true, 0.0, false); g.reset()
 	check("losing the screen aborts the press", kinds(g), ["press", "abort"])
 	_layout()
+	_menus()
 	_nodes.call_deferred()
+
+
+## Stands in for OpenBFME's menu player.
+class FakeShell:
+	var gadgets: Array = []
+	var buttons := {}                     # level -> buttons
+	var stack := PackedStringArray(["Skirmish.apt"])
+	var pause := {"open": false}
+	func get_stage_size() -> Vector2: return Vector2(1280, 720)
+	func stage_to_window(p: Vector2) -> Vector2: return p
+	func list_gadgets() -> Array: return gadgets
+	func list_buttons(level: int) -> Array: return buttons.get(level, [])
+	func shell_stack() -> PackedStringArray: return stack
+	func shell_top_level() -> int: return 2
+	func quit_menu(_r: Dictionary) -> Dictionary: return pause
+
+
+func _menus() -> void:
+	var m := Menu.new(); m.view = Vector2(1280, 720); m.mm = 10.0
+	var s := FakeShell.new()
+	var gadget := func(kind: String, r: Rect2, open := false) -> Dictionary:
+		return {"hidden": false, "enabled": true, "kind": kind, "x": r.position.x, "y": r.position.y, "w": r.size.x, "h": r.size.y, "text": "", "open": open}
+	check("a short menu is enlarged, never past the edges", Menu.fit(Rect2(540, 260, 200, 200), 30.0, m.view, m.mm).get_scale().x > 2.19, true)
+	check("a full menu is left alone", Menu.fit(Rect2(0, 0, 1280, 720), 10.0, m.view, m.mm), Transform2D.IDENTITY)
+	m.pinch(2.0, Vector2(300, 200))
+	check("the point under a pinch stays put", m.to_screen(Vector2(300, 200)), Vector2(300, 200))
+	m.lift = 50.0
+	check("a raised menu still takes touches where it is drawn", m.to_canvas(m.to_screen(Vector2(400, 300))), Vector2(400, 300))
+	m.reset()
+	check("a field clear of the keyboard is not raised", m.lift_for(Rect2(0, 100, 100, 30), 300.0), 0.0)
+	check("a field behind the keyboard is raised", m.lift_for(Rect2(0, 600, 100, 30), 300.0), 230.0)
+	s.gadgets = [gadget.call("button", Rect2(100, 100, 100, 20)), gadget.call("combo", Rect2(400, 100, 100, 20)), gadget.call("combo", Rect2(400, 130, 100, 20))]
+	check("a near miss presses the control", m.aim(s, Vector2(150, 140)).at, Vector2(150, 117))
+	check("a far miss presses nothing", m.aim(s, Vector2(150, 190)).kind, "")
+	check("a closed box is pressed", m.aim(s, Vector2(450, 140)).kind, "combo")
+	s.gadgets[1].open = true; s.gadgets[1].h = 150.0
+	check("the rows of an open box lie over the box below", m.aim(s, Vector2(450, 140)).kind, "list")
+	check("its scroll bar is still pressed", m.aim(s, Vector2(490, 140)).kind, "combo")
+	check("without a pause menu the screen on top counts", Menu.top(s), {"screen": "Skirmish.apt", "level": 2})
+	s.stack = PackedStringArray(["Palantir.apt"]); s.pause = {"open": true, "level": 3}
+	check("the pause menu counts, not the battle panel below it", Menu.top(s), {"screen": "QuitMenu.apt", "level": 3})
 
 
 func _layout() -> void:

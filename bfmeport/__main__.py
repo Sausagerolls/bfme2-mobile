@@ -22,18 +22,22 @@ def main() -> int:
     p = sub.add_parser("phone", help="check your games and prepare their files for a phone")
     p.add_argument("--dry-run", action="store_true", help="check without copying")
     t = sub.add_parser("touchtest", help="play a skirmish on this PC with simulated touches (Windows)")
+    t.add_argument("--menus", action="store_true", help="begin at the main menu and use every on-screen button")
     t.add_argument("--size", default="1600x720", help="window size, such as 1024x768 for a tablet's shape")
     for x in (p, t):
         x.add_argument("--game", type=Path, help="BFME2 folder")
         x.add_argument("--rotwk", type=Path, help="Rise of the Witch-king folder")
     e = sub.add_parser("engine", help="build the engine library")
-    e.add_argument("target", choices=("ios", "macos", "android", "windows"))
+    e.add_argument("target", choices=("ios", "macos", "android", "android-emulator", "windows"))
     b = sub.add_parser("app", help="make the Android app or the Xcode project")
-    b.add_argument("target", choices=("ios", "android"))
+    b.add_argument("target", choices=("ios", "android", "android-emulator"))
     b.add_argument("--team", default="", help="iOS: your Apple Team ID")
     b.add_argument("--bundle-id", default="org.bfmeport.phone", help="iOS: must be unique to you")
+    i = sub.add_parser("install", help="put the app and your game files on your Android phone by USB")
+    i.add_argument("--device", help="which phone, if several are connected")
+    i.add_argument("--apk", type=Path, help=argparse.SUPPRESS)
     m = sub.add_parser("bundle", help="pack the prepared game files into one file to move to a Mac")
-    for x in (p, t, e, b, m):
+    for x in (p, t, e, b, i, m):
         x.add_argument("--out", type=Path, default=Path("out"))
     a = ap.parse_args()
     log = lambda s: print(s, file=sys.stderr)
@@ -52,11 +56,14 @@ def main() -> int:
             r = build_engine(a.target, a.out)
         elif a.command == "app":
             from .app import build_android, build_ios
-            r = build_android(a.out) if a.target == "android" else build_ios(a.out, a.team, a.bundle_id)
+            r = build_android(a.out, a.target != "android") if a.target != "ios" else build_ios(a.out, a.team, a.bundle_id)
+        elif a.command == "install":
+            from .install_android import install
+            r = install(a.out, a.device, a.apk)
         else:
             from .app import touch_test
             g = games(a)
-            r = touch_test(a.out, g["bfme2"], g["rotwk"], a.size)
+            r = touch_test(a.out, g["bfme2"], g["rotwk"], a.size, a.menus)
     except (InstallError, BuildError, OSError, ValueError) as err:
         print(f"error: {err}", file=sys.stderr)
         return 1

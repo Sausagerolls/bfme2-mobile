@@ -14,13 +14,36 @@ const ARC_R := 0.0250
 const SIDE_R := 0.0280
 const HERO_R := 0.0360
 
+const GROUPS := 4
+const DIK := {"ctrl": 0x1D, "alt": 0x38, "1": 0x02, "2": 0x03, "3": 0x04, "4": 0x05, "all": 0x10, "home": 0x23}
+const HELP := "One finger
+    Tap: select, or give an order
+    Drag: move the camera
+    Hold, then drag: draw a box around units
+    Hold a round button: read what it does
+
+Two fingers
+    Pinch: zoom (menus too)
+    Twist: turn the camera
+    Tap: cancel, or deselect
+
+1 2 3 4
+    Hold: save the selected units as a group
+    Tap: select that group. Tap twice: go to it
+
+Placing a building
+    Tap where it goes, or hold and drag to turn it
+
+Touch anywhere to close"
+
 const SHADER := "shader_type canvas_item;
 uniform sampler2D screen : hint_screen_texture, repeat_disable, filter_linear;
-uniform vec2 source; uniform vec2 radius; uniform float pressed;
+uniform vec2 source; uniform vec2 radius; uniform float pressed; uniform float plain;
 void fragment() {
 	vec2 p = UV * 2.0 - 1.0;
 	float d = length(p), e = fwidth(d);
 	vec3 c = textureLod(screen, source + p * radius, 0.0).rgb * (1.0 - 0.35 * pressed);
+	c = mix(c, mix(vec3(0.13, 0.11, 0.08), vec3(0.30, 0.25, 0.16), pressed), plain);
 	vec3 rim = mix(vec3(0.10, 0.08, 0.05), vec3(0.78, 0.66, 0.42), smoothstep(0.93, 0.96, d));
 	COLOR = vec4(mix(c, rim, smoothstep(0.90, 0.93, d)), 1.0 - smoothstep(1.0 - e, 1.0, d));
 }"
@@ -29,6 +52,11 @@ var hud_source := Callable()
 var items: Array[Dictionary] = []    # {id, at (dock centre), source (window point), radius (window heights)}
 var snaps: Array[Dictionary] = []    # {at, r}: small controls that stay where the game puts them
 var size := 90.0
+var saved := {}                  # group number -> saved this battle
+var _battle := 0                 # whose groups they are
+var _last_run := ""
+var _last_run_time := -10.0
+var _help: Control = null
 var dpi := 0.0                   # 0: unknown
 var _views := {}
 var _pressed := ""
@@ -68,9 +96,16 @@ static func arrange(commands: Array, system: Array, view: Vector2, area: Rect2, 
 		var c: Dictionary = commands[i].duplicate()
 		c.at = Vector2(right - (i % columns) * step, area.end.y - d * 0.62 - (i / columns) * step)
 		out.append(c)
+	var across := 0
+	var down := 0
 	for i in system.size():
 		var s: Dictionary = system[i].duplicate()
-		s.at = Vector2(area.position.x + d * 0.62 + i * step, area.position.y + d * 0.62)
+		if str(s.id).is_valid_int():               # the groups run down the left edge, above the minimap
+			down += 1
+			s.at = Vector2(area.position.x + d * 0.62, area.position.y + d * 0.62 + down * minf(step, (view.y * 0.66 - area.position.y - d * 1.12) / GROUPS))
+		else:
+			s.at = Vector2(area.position.x + d * 0.62 + across * step, area.position.y + d * 0.62)
+			across += 1
 		out.append(s)
 	return out
 
@@ -93,6 +128,62 @@ func snap(at: Vector2) -> Vector2:
 			nearest = d
 			best = s.at
 	return best
+
+
+## The buttons with a word or a number: the keys a PC player would press.
+func run(id: String, held: bool) -> void:
+	var h: Variant = hud_source.call() if hud_source.is_valid() else null
+	if id == "help":
+		show_help()
+		return
+	if not is_instance_valid(h):
+		return
+	var again: bool = id == _last_run and Time.get_ticks_msec() / 1000.0 - _last_run_time < 0.5
+	_last_run = id
+	_last_run_time = Time.get_ticks_msec() / 1000.0
+	if not id.is_valid_int():
+		_key(h, id, "")
+	elif held or (not saved.has(id) and not h.get_selection().is_empty()):
+		if not h.get_selection().is_empty():
+			_key(h, id, "ctrl")
+			saved[id] = true
+	elif saved.has(id):
+		_key(h, id, "alt" if again else "")
+	_due = 0.0
+
+
+func _key(h: Object, key: String, with: String) -> void:
+	if with != "":
+		h.inject_key(DIK[with], true)
+	h.inject_key(DIK[key], true)
+	h.inject_key(DIK[key], false)
+	if with != "":
+		h.inject_key(DIK[with], false)
+
+
+func show_help() -> void:
+	close_help()
+	_help = ColorRect.new()
+	_help.color = Color(0.04, 0.03, 0.02, 0.93)
+	_help.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var words := Label.new()
+	words.set_anchors_preset(Control.PRESET_FULL_RECT)
+	words.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	words.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	words.offset_left = get_viewport().get_visible_rect().size.x * 0.28
+	words.add_theme_font_size_override("font_size", int(get_viewport().get_visible_rect().size.y / 29.0))
+	words.add_theme_color_override("font_color", Color(0.93, 0.86, 0.70))
+	words.text = HELP
+	_help.add_child(words)
+	add_child(_help)
+
+
+func close_help() -> bool:
+	if _help == null:
+		return false
+	_help.queue_free()
+	_help = null
+	return true
 
 
 func press(id: String) -> void:
@@ -142,13 +233,19 @@ func _collect(h: Object, view: Vector2) -> void:
 	var system: Array = []
 	for k in SYSTEM:
 		system.append({"id": k, "source": Vector2(SYSTEM[k].x * unit.x, view.y - SYSTEM[k].y * unit.y), "radius": SYSTEM_R})
+	if h.get_instance_id() != _battle:
+		_battle = h.get_instance_id()
+		saved.clear()
+	var plain: Array = [{"id": "all", "text": "All"}, {"id": "home", "text": "Base"}, {"id": "help", "text": "?"}]
+	for n in range(1, GROUPS + 1):
+		plain.append({"id": str(n), "text": str(n), "dim": not saved.has(str(n))})
 	var to_view := get_viewport().get_screen_transform().affine_inverse()
 	var safe := to_view * Rect2(DisplayServer.get_display_safe_area()) if OS.has_feature("mobile") else Rect2(Vector2.ZERO, view)
 	var area := safe.intersection(Rect2(Vector2.ZERO, view))
 	if area.size.x < view.x * 0.5 or area.size.y < view.y * 0.5:
 		area = Rect2(Vector2.ZERO, view)     # no sensible answer from the device
 	size = button_size(view, dpi, get_viewport().get_screen_transform().get_scale().y)
-	items = arrange(commands, system, view, area, size, side_bar)
+	items = arrange(commands, system + plain, view, area, size, side_bar)
 	for c in commands + system:
 		snaps.append({"at": c.source, "r": c.radius * view.y})
 	for b in h.get_hud6_state().get("radial", {}).get("buttons", []):
@@ -168,13 +265,27 @@ func _show(view: Vector2) -> void:
 			r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			r.material = ShaderMaterial.new()
 			r.material.shader = _shader
+			if i.has("text"):
+				var word := Label.new()
+				word.set_anchors_preset(Control.PRESET_FULL_RECT)
+				word.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				word.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+				word.text = i.text
+				word.add_theme_color_override("font_color", Color(0.93, 0.86, 0.70))
+				word.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				r.add_child(word)
 			add_child(r)
 			_views[i.id] = r
 		var v: ColorRect = _views[i.id]
 		v.position = i.at - Vector2(size, size) * 0.5
 		v.size = Vector2(size, size)
-		v.material.set_shader_parameter("source", i.source / view)
-		v.material.set_shader_parameter("radius", panel_unit(view) * i.radius / view)
+		v.material.set_shader_parameter("plain", 1.0 if i.has("text") else 0.0)
+		if i.has("text"):
+			v.get_child(0).add_theme_font_size_override("font_size", int(size * (0.5 if i.text.length() == 1 else 0.32)))
+			v.modulate.a = 0.55 if i.get("dim", false) else 1.0
+		else:
+			v.material.set_shader_parameter("source", i.source / view)
+			v.material.set_shader_parameter("radius", panel_unit(view) * i.radius / view)
 		v.material.set_shader_parameter("pressed", 1.0 if i.id == _pressed else 0.0)
 	for k in _views.keys():
 		if not seen.has(k):
