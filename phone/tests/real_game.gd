@@ -41,6 +41,15 @@ func note(name: String, ok: bool, detail: Variant) -> void:
 	print("TOUCH %s %s: %s" % ["PASS" if ok else "FAIL", name, detail])
 
 
+## Average milliseconds per frame over a few seconds.
+func pace(seconds := 4.0) -> float:
+	var from := Time.get_ticks_usec(); var frames := 0
+	while Time.get_ticks_usec() - from < seconds * 1e6:
+		await get_tree().process_frame
+		frames += 1
+	return (Time.get_ticks_usec() - from) / 1000.0 / frames
+
+
 func _run() -> void:
 	var phone := get_node("/root/Phone")
 	var hud: Object = null
@@ -50,10 +59,14 @@ func _run() -> void:
 		await wait(0.5)
 	if hud == null:
 		print("TOUCH FAIL the battle never started"); get_tree().quit(1); return
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)   # a window in the background is otherwise held to a few frames a second
+	Engine.max_fps = 60
 	await wait(12.0)
 	var size := get_viewport().get_visible_rect().size
 	var mid := size * Vector2(0.5, 0.42)
 	print("TOUCH view ", size, " camera ", hud.get_camera())
+	for c in phone.get_children():
+		if c is CanvasLayer and "dpi" in c and size.aspect() < 1.5: c.dpi = 132.0   # as on a 9.7 inch tablet
 	var home: Vector2 = hud.get_camera().position
 	await shot("1-start")
 	# the two builders stand to the right of the fortress at the start of this map
@@ -64,15 +77,42 @@ func _run() -> void:
 	await shot("3-selected")
 	send(0, mid, true); send(1, mid + Vector2(90, 0), true); await wait(0.1); send(1, mid + Vector2(90, 0), false); send(0, mid, false); await wait(1.0)
 	note("two-finger tap clears the selection", picked.size() > 0 and hud.get_selection().size() == 0, hud.get_selection())
-	var unit := size * Vector2(0.742, 0.728)
+	var unit := size * (Vector2(0.742, 0.728) if size.aspect() > 1.5 else Vector2(0.75, 0.675))   # a taller window sees more
 	send(0, unit, true); await wait(0.08); send(0, unit, false); await wait(1.0)
 	var one: Array = Array(hud.get_selection())
 	note("tap selects one unit", one.size() == 1, one)
 	await shot("4-tapped")
-	var goal := size * Vector2(0.60, 0.86)
+	var goal := size * (Vector2(0.60, 0.86) if size.aspect() > 1.5 else Vector2(0.60, 0.74))
 	send(0, goal, true); await wait(0.08); send(0, goal, false); await wait(5.0)
 	note("tapping the ground keeps the unit selected", one.size() == 1 and Array(hud.get_selection()) == one, hud.get_selection())
 	await shot("5-after-order")
+	var dock: Object = null
+	for c in phone.get_children():
+		if c is CanvasLayer and "items" in c: dock = c
+	await wait(0.5)
+	print("TOUCH dock size ", dock.size, " items ", dock.items.map(func(i): return [i.id, i.at.round(), i.source.round()]), " snaps ", dock.snaps.size())
+	var times: Array = []
+	for on in [true, false, true, false]:
+		dock.visible = on
+		await wait(0.5)
+		times.append(snappedf(await pace(), 0.1))
+	dock.visible = true
+	print("TOUCH ms per frame with, without, with, without the dock: ", times)
+	var build: Array = dock.items.filter(func(i): return i.id.begins_with("SideCommandBar"))
+	note("a selected builder fills the dock", build.size() > 0, build.size())
+	if build.size() > 0:
+		send(0, build[0].at, true); await wait(0.6); await shot("5b-held"); send(0, build[0].at, false); await wait(0.5)
+		note("holding a dock button does not press it", not hud.get_placement().get("placing", false), hud.get_hud6_state().help.title)
+		send(0, build[0].at, true); await wait(0.1); send(0, build[0].at, false); await wait(1.0)
+		note("tapping a dock button starts placing the building", hud.get_placement().get("placing", false), hud.get_placement())
+		await shot("5d-placing")
+		send(0, mid, true); send(1, mid + Vector2(90, 0), true); await wait(0.1); send(1, mid, false); send(0, mid, false); await wait(1.0)
+		note("two-finger tap gives up placing it", not hud.get_placement().get("placing", false), "")
+	var menu: Dictionary = dock.items.filter(func(i): return i.id == "menu")[0]
+	send(0, menu.at, true); await wait(0.1); send(0, menu.at, false); await wait(2.0)
+	note("the dock's menu button opens the menu and the dock steps aside", phone._find_hud() != null and get_tree().current_scene._quit_open and dock.items.is_empty(), dock.items.size())
+	await shot("5c-menu")
+	get_tree().current_scene._toggle_quit_menu(); await wait(2.0)
 	var before: Dictionary = hud.get_camera()
 	var steady: bool = before.position == home
 	send(0, mid, true); await slide(0, mid, mid + Vector2(220, 0)); send(0, mid + Vector2(220, 0), false)

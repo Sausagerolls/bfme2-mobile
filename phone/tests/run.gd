@@ -3,6 +3,7 @@ extends SceneTree
 
 const Gestures := preload("../touch_gestures.gd")
 const TouchInput := preload("../touch_input.gd")
+const TouchDock := preload("../touch_dock.gd")
 var failed := 0
 var checks := 0
 
@@ -100,7 +101,27 @@ func _initialize() -> void:
 	check("a second finger cannot change a selection box", g.take().map(func(a): return [a.kind, a.at]), [["hold", P], ["press", P], ["move", P * 2], ["release", P * 2]])
 	g.touch(0, P, true, 0.0, false); g.reset()
 	check("losing the screen aborts the press", kinds(g), ["press", "abort"])
+	_layout()
 	_nodes.call_deferred()
+
+
+func _layout() -> void:
+	check("9 mm on a 400 dpi phone", snappedf(TouchDock.button_size(Vector2(2400, 1080), 400.0, 1.0) / 400.0 * 25.4, 0.01), 9.0)
+	var pad: float = TouchDock.button_size(Vector2(2048, 1536), 264.0, 1.0) / 264.0 * 25.4
+	check("still finger-sized on a tablet", pad > 9.0 and pad < 11.0, true)
+	for view: Vector2 in [Vector2(1280, 720), Vector2(1600, 720), Vector2(2400, 1080), Vector2(1024, 768)]:
+		var d: float = TouchDock.button_size(view, 420.0, 1.0)
+		var many := range(19).map(func(i): return {"id": "c%d" % i, "source": Vector2.ZERO, "radius": 1.0})
+		var area := Rect2(Vector2(40, 0), view - Vector2(80, 20))
+		var all: Array = TouchDock.arrange(many, [{"id": "a"}, {"id": "b"}, {"id": "c"}], view, area, d, true)
+		var clash := 0
+		var outside := 0
+		for i in all.size():
+			if not area.encloses(Rect2(all[i].at - Vector2(d, d) / 2, Vector2(d, d))): outside += 1
+			if all[i].at.x - d / 2 < view.x * 0.35 and all[i].at.y + d / 2 > view.y * 0.67: clash += 1
+			for j in i:
+				if all[i].at.distance_to(all[j].at) < d: clash += 1
+		check("19 commands fit %s without overlap" % view, [outside, clash], [0, 0])
 
 
 func _nodes() -> void:
@@ -125,6 +146,26 @@ func _nodes() -> void:
 	_send(0, Vector2(300, 600), true); _send(0, Vector2(300, 600), false)
 	for i in 5: await process_frame
 	check("the command bar gets a click", rec.log.map(func(e): return [e[0], e[1]]), [[1, true], [1, false]])
+	var dock := TouchDock.new()
+	root.add_child(dock); t.dock = dock
+	dock.set_process(false); dock.size = 90.0
+	dock.items = [{"id": "x", "at": Vector2(1200, 660), "source": Vector2(60, 530), "radius": 1.0}] as Array[Dictionary]
+	dock.snaps = [{"at": Vector2(640, 300), "r": 20.0}] as Array[Dictionary]
+	rec.log.clear(); _send(0, Vector2(1220, 640), true); _send(0, Vector2(1215, 650), false)
+	for i in 5: await process_frame
+	check("a dock button presses the real one", rec.log.map(func(e): return [e[1], e[2]]), [[true, Vector2(60, 530)], [false, Vector2(60, 530)]])
+	rec.log.clear(); _send(0, Vector2(1220, 640), true); _send(0, Vector2(900, 300), false)
+	for i in 5: await process_frame
+	check("the buttons are back after a touch", dock.visible, true)
+	check("sliding off a dock button cancels it", rec.log, [])
+	rec.log.clear(); _send(0, Vector2(1220, 640), true); OS.delay_msec(400)
+	for i in 3: await process_frame
+	_send(0, Vector2(1220, 640), false)
+	for i in 5: await process_frame
+	check("holding a dock button only describes it", rec.log, [])
+	rec.log.clear(); _send(0, Vector2(670, 300), true); _send(0, Vector2(670, 300), false); _send(0, Vector2(700, 300), true); _send(0, Vector2(700, 300), false)
+	for i in 8: await process_frame
+	check("a near miss hits the small control, a far one does not", rec.log.filter(func(e): return e[1]).map(func(e): return e[2]), [Vector2(640, 300), Vector2(700, 300)])
 	print("%d checks, %d failed" % [checks, failed])
 	quit(1 if failed else 0)
 

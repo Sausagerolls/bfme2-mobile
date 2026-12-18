@@ -7,6 +7,12 @@ const Gestures := preload("touch_gestures.gd")
 const PAN_UNITS := 40.0        # InGameHudNode::trackpad_pan multiplies its input by this
 
 var gestures := Gestures.new()
+var dock: CanvasLayer = null   # the enlarged buttons, if any
+var _dock_finger := -1
+var _dock_item := {}
+var _dock_time := 0.0
+var _dock_held := false
+var _shift := {}               # finger -> correction, for a touch that landed beside a small control
 var hud_source := Callable()   # returns the in-game screen, or null in menus
 var _clock := Callable(func() -> float: return Time.get_ticks_msec() / 1000.0)
 var _queue: Array[InputEvent] = []
@@ -34,23 +40,70 @@ func _on_map(at: Vector2) -> bool:
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		if event.canceled:
-			gestures.reset()
-		else:
-			gestures.touch(event.index, event.position, event.pressed, _clock.call(), event.pressed and _on_map(event.position))
+			_let_go()
+		elif not _dock_touch(event):
+			if event.pressed and dock != null and gestures.mode == Gestures.Mode.IDLE:
+				_shift[event.index] = dock.snap(event.position) - event.position
+			var at: Vector2 = event.position + _shift.get(event.index, Vector2.ZERO)
+			gestures.touch(event.index, at, event.pressed, _clock.call(), event.pressed and _on_map(at))
+			if not event.pressed:
+				_shift.erase(event.index)
 	elif event is InputEventScreenDrag:
-		gestures.drag(event.index, event.position, _clock.call())
+		if event.index != _dock_finger:
+			gestures.drag(event.index, event.position + _shift.get(event.index, Vector2.ZERO), _clock.call())
 	else:
 		return
 	get_viewport().set_input_as_handled()
 
 
+## Returns true when the finger belongs to an enlarged button.
+func _dock_touch(event: InputEventScreenTouch) -> bool:
+	if dock == null:
+		return false
+	if event.pressed:
+		if _dock_finger != -1 or gestures.mode != Gestures.Mode.IDLE:
+			return false
+		_dock_item = dock.pick(event.position)
+		if _dock_item.is_empty():
+			return false
+		_dock_finger = event.index
+		_dock_time = _clock.call()
+		_dock_held = false
+		dock.press(_dock_item.id)
+		return true
+	if event.index != _dock_finger:
+		return false
+	_dock_finger = -1
+	dock.press("")
+	dock.visible = true
+	# a short press that ends on the same button; a long one only showed its description
+	if not _dock_held and dock.pick(event.position).get("id", "") == _dock_item.id:
+		_perform({"kind": "tap", "at": _dock_item.source, "double": false})
+	# leave the small button, or its description would stay open; a building to place then shows mid-screen
+	_perform({"kind": "hold", "at": get_viewport().get_visible_rect().size * Vector2(0.5, 0.42)})
+	return true
+
+
+func _let_go() -> void:
+	gestures.reset()
+	_shift.clear()
+	if _dock_finger != -1:
+		_dock_finger = -1
+		dock.press("")
+		dock.visible = true
+
+
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
-		gestures.reset()
+		_let_go()
 
 
 func _process(_delta: float) -> void:
 	gestures.tick(_clock.call())
+	if _dock_finger != -1 and not _dock_held and _clock.call() - _dock_time >= Gestures.HOLD_TIME:
+		_dock_held = true
+		dock.visible = false                  # the description opens underneath
+		_move(_dock_item.source)              # the game shows the description of what the pointer rests on
 	for a in gestures.take():
 		_perform(a)
 	# at most one button change per frame, as a real mouse gives: the game looks at what is under the pointer between them

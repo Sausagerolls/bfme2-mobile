@@ -1,0 +1,182 @@
+# Finger-sized copies of the game's small round buttons. GPL-3.0.
+# Each shows a live, enlarged view of the real button (so costs, counts, cooldowns and glow are the game's own),
+# and touching it presses the real one. The game's panel is not changed.
+extends CanvasLayer
+
+const FINGER_MM := 9.0
+const REFRESH := 0.2             # seconds; asking the game more often could make it wait for its logic
+const HIDDEN_STATE := 0          # ControlBar ButtonState::Hidden
+const SNAP := 1.9                # a touch this many button radii away still counts as the button
+# the Palantir's own buttons (from the bottom left corner) and the button radii, in window heights: see panel_unit()
+const SYSTEM := {"menu": Vector2(0.1090, 0.2720), "powers": Vector2(0.1670, 0.2800), "objectives": Vector2(0.2240, 0.2720)}
+const SYSTEM_R := 0.0240
+const ARC_R := 0.0250
+const SIDE_R := 0.0280
+const HERO_R := 0.0360
+
+const SHADER := "shader_type canvas_item;
+uniform sampler2D screen : hint_screen_texture, repeat_disable, filter_linear;
+uniform vec2 source; uniform vec2 radius; uniform float pressed;
+void fragment() {
+	vec2 p = UV * 2.0 - 1.0;
+	float d = length(p), e = fwidth(d);
+	vec3 c = textureLod(screen, source + p * radius, 0.0).rgb * (1.0 - 0.35 * pressed);
+	vec3 rim = mix(vec3(0.10, 0.08, 0.05), vec3(0.78, 0.66, 0.42), smoothstep(0.93, 0.96, d));
+	COLOR = vec4(mix(c, rim, smoothstep(0.90, 0.93, d)), 1.0 - smoothstep(1.0 - e, 1.0, d));
+}"
+
+var hud_source := Callable()
+var items: Array[Dictionary] = []    # {id, at (dock centre), source (window point), radius (window heights)}
+var snaps: Array[Dictionary] = []    # {at, r}: small controls that stay where the game puts them
+var size := 90.0
+var dpi := 0.0                   # 0: unknown
+var _views := {}
+var _pressed := ""
+var _due := 0.0
+var _shader := Shader.new()
+
+
+func _ready() -> void:
+	layer = 40
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_shader.code = SHADER
+	if OS.has_feature("mobile"):
+		dpi = DisplayServer.screen_get_dpi()
+
+
+## The game keeps its panel's shape on screens wider than 4:3 and squeezes it sideways on narrower ones (AptWidescreen.h).
+static func panel_unit(view: Vector2) -> Vector2:
+	return Vector2(minf(view.y, view.x * 0.75), view.y)
+
+
+## Finger-sized on the glass, whatever the screen. Unknown density: a size that suits a phone.
+static func button_size(view: Vector2, dpi: float, pixels_per_unit: float) -> float:
+	if dpi <= 0.0:
+		return view.y * 0.115
+	var finger := FINGER_MM / 25.4 * dpi / maxf(pixels_per_unit, 0.01)
+	return clampf(finger, view.y * 0.07, view.y * 0.155)
+
+
+## Commands fill from the bottom right, upwards; the menu buttons sit in the top left corner.
+static func arrange(commands: Array, system: Array, view: Vector2, area: Rect2, d: float, side_bar: bool) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var step := d * 1.12
+	var right := minf(area.end.x, view.x * (0.955 if side_bar else 1.0)) - d * 0.62
+	var left := view.x * 0.36 + d * 0.5
+	var columns := clampi(int((right - left) / step) + 1, 1, 7)
+	for i in commands.size():
+		var c: Dictionary = commands[i].duplicate()
+		c.at = Vector2(right - (i % columns) * step, area.end.y - d * 0.62 - (i / columns) * step)
+		out.append(c)
+	for i in system.size():
+		var s: Dictionary = system[i].duplicate()
+		s.at = Vector2(area.position.x + d * 0.62 + i * step, area.position.y + d * 0.62)
+		out.append(s)
+	return out
+
+
+## The dock button under a finger, or {}.
+func pick(at: Vector2) -> Dictionary:
+	for i in items:
+		if at.distance_to(i.at) <= size * 0.56:
+			return i
+	return {}
+
+
+## Where a touch near a small control was meant to go; the touch itself when it is near none.
+func snap(at: Vector2) -> Vector2:
+	var best := at
+	var nearest := INF
+	for s in snaps:
+		var d := at.distance_to(s.at)
+		if d <= s.r * SNAP and d < nearest:
+			nearest = d
+			best = s.at
+	return best
+
+
+func press(id: String) -> void:
+	_pressed = id
+	_due = 0.0
+	for k in _views:
+		_views[k].material.set_shader_parameter("pressed", 1.0 if k == id else 0.0)
+
+
+func _process(delta: float) -> void:
+	_due -= delta
+	if _due <= 0.0:
+		_due = REFRESH
+		refresh()
+
+
+func _playing(h: Object, view: Vector2) -> bool:
+	# the camera accepts a zero pan only with no menu open; three places, in case one is covered by a building's bubbles
+	for p in [Vector2(0.5, 0.2), Vector2(0.75, 0.35), Vector2(0.35, 0.4)]:
+		if h.trackpad_pan(Vector2.ZERO, view * p):
+			return true
+	return false
+
+
+func refresh() -> void:
+	var h: Variant = hud_source.call() if hud_source.is_valid() else null
+	var view := get_viewport().get_visible_rect().size
+	items.clear()
+	snaps.clear()
+	if is_instance_valid(h) and _playing(h, view):
+		_collect(h, view)
+	_show(view)
+
+
+func _collect(h: Object, view: Vector2) -> void:
+	var commands: Array = []
+	var side_bar := false
+	for b in h.get_command_buttons():
+		if int(b.state) == HIDDEN_STATE:
+			continue
+		var w: Dictionary = h.find_button_window(b.frame)
+		if not w.found:
+			continue
+		side_bar = side_bar or not b.in_palantir
+		commands.append({"id": str(b.frame), "source": Vector2(w.x, w.y), "radius": ARC_R if b.in_palantir else SIDE_R})
+	var unit := panel_unit(view)
+	var system: Array = []
+	for k in SYSTEM:
+		system.append({"id": k, "source": Vector2(SYSTEM[k].x * unit.x, view.y - SYSTEM[k].y * unit.y), "radius": SYSTEM_R})
+	var to_view := get_viewport().get_screen_transform().affine_inverse()
+	var safe := to_view * Rect2(DisplayServer.get_display_safe_area()) if OS.has_feature("mobile") else Rect2(Vector2.ZERO, view)
+	var area := safe.intersection(Rect2(Vector2.ZERO, view))
+	if area.size.x < view.x * 0.5 or area.size.y < view.y * 0.5:
+		area = Rect2(Vector2.ZERO, view)     # no sensible answer from the device
+	size = button_size(view, dpi, get_viewport().get_screen_transform().get_scale().y)
+	items = arrange(commands, system, view, area, size, side_bar)
+	for c in commands + system:
+		snaps.append({"at": c.source, "r": c.radius * view.y})
+	for b in h.get_hud6_state().get("radial", {}).get("buttons", []):
+		snaps.append({"at": b.rect.get_center(), "r": minf(b.rect.size.x, b.rect.size.y) * 0.5})
+	for n in range(1, 9):
+		var w: Dictionary = h.find_button_window("HeroSelectUI.Hero%d" % n)
+		if w.found and Rect2(Vector2.ZERO, view).has_point(Vector2(w.x, w.y)):
+			snaps.append({"at": Vector2(w.x, w.y), "r": HERO_R * view.y})
+
+
+func _show(view: Vector2) -> void:
+	var seen := {}
+	for i in items:
+		seen[i.id] = true
+		if not _views.has(i.id):
+			var r := ColorRect.new()
+			r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			r.material = ShaderMaterial.new()
+			r.material.shader = _shader
+			add_child(r)
+			_views[i.id] = r
+		var v: ColorRect = _views[i.id]
+		v.position = i.at - Vector2(size, size) * 0.5
+		v.size = Vector2(size, size)
+		v.material.set_shader_parameter("source", i.source / view)
+		v.material.set_shader_parameter("radius", panel_unit(view) * i.radius / view)
+		v.material.set_shader_parameter("pressed", 1.0 if i.id == _pressed else 0.0)
+	for k in _views.keys():
+		if not seen.has(k):
+			_views[k].queue_free()
+			_views.erase(k)

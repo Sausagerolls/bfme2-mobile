@@ -2,6 +2,7 @@
 extends Node
 
 const TouchInput := preload("touch_input.gd")
+const TouchDock := preload("touch_dock.gd")
 const ANDROID_FOLDER := "/storage/emulated/0/Android/data/org.bfmeport.phone/files/game"
 
 
@@ -33,7 +34,10 @@ func _enter_tree() -> void:
 	if on_phone or OS.get_cmdline_user_args().has("--touch-test"):
 		var touch := TouchInput.new()
 		touch.hud_source = _find_hud
+		touch.dock = TouchDock.new()
+		touch.dock.hud_source = _find_hud
 		add_child(touch)
+		add_child(touch.dock)
 
 
 func _find_hud() -> Object:

@@ -22,6 +22,7 @@ def main() -> int:
     p = sub.add_parser("phone", help="check your games and prepare their files for a phone")
     p.add_argument("--dry-run", action="store_true", help="check without copying")
     t = sub.add_parser("touchtest", help="play a skirmish on this PC with simulated touches (Windows)")
+    t.add_argument("--size", default="1600x720", help="window size, such as 1024x768 for a tablet's shape")
     for x in (p, t):
         x.add_argument("--game", type=Path, help="BFME2 folder")
         x.add_argument("--rotwk", type=Path, help="Rise of the Witch-king folder")
@@ -55,7 +56,7 @@ def main() -> int:
         else:
             from .app import touch_test
             g = games(a)
-            r = touch_test(a.out, g["bfme2"], g["rotwk"])
+            r = touch_test(a.out, g["bfme2"], g["rotwk"], a.size)
     except (InstallError, BuildError, OSError, ValueError) as err:
         print(f"error: {err}", file=sys.stderr)
         return 1

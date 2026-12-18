@@ -111,7 +111,7 @@ def configure_godot() -> dict:
     return env
 
 
-def touch_test(out: Path, bfme2: Path, rotwk: Path) -> dict:
+def touch_test(out: Path, bfme2: Path, rotwk: Path, size: str = "1600x720") -> dict:
     """Play a real skirmish on this PC with simulated touches. Settings and saves go to a scratch folder."""
     out = out.resolve()
     project, user, shots = assemble(out / "touchtest", None, testing=True), out / "touchtest-user", out / "touchtest-shots"
@@ -123,7 +123,7 @@ def touch_test(out: Path, bfme2: Path, rotwk: Path) -> dict:
     env |= {"APPDATA": str(user), "LOCALAPPDATA": str(user)}
     log = out / "touchtest.log"
     with open(log, "w", encoding="utf-8") as f:
-        code = subprocess.run([godot(), "--path", project, "--rendering-method", "mobile", "--windowed", "--resolution", "1280x720", "--",
+        code = subprocess.run([godot(), "--path", project, "--rendering-method", "mobile", "--windowed", "--resolution", size, "--",
                                "--auto", "--advance=600", "--seed=7", "--start-spot=0", "--classic-mouse", "--touch-test", f"--touch-shots={shots}"],
                               stdout=f, stderr=subprocess.STDOUT, env=env, timeout=540).returncode
     lines = [x for x in log.read_text(encoding="utf-8", errors="replace").splitlines() if x.startswith("TOUCH")]

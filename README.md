@@ -17,8 +17,9 @@ project, not affiliated with or endorsed by EA, the OpenBFME team or any rights 
 | Prepare game files on a PC | Works with English BFME2 1.06 + Witch-king 2.01 |
 | Touch gestures | Work in a real skirmish on a PC, using simulated touches |
 | Android | The app builds. It has never been run on a phone |
-| iOS | Build scripts written on Windows. **Not yet tried on a Mac or an iPhone** |
-| Phone-sized buttons | Not started |
+| iOS | Builds on a GitHub-hosted Mac with Xcode 26, unsigned. **Never run on an iPhone or iPad** |
+| Finger-sized battle buttons | Work in the same PC test, at phone and tablet shapes |
+| Finger-sized menus | Not started; menus are the original size |
 
 ## iOS: what you need
 
@@ -117,6 +118,11 @@ graphics effects the phone cannot draw, and running out of memory while loading 
 | Pinch / twist | Zoom / rotate |
 | Hold, then drag | Selection box |
 | Two-finger tap | Cancel or deselect |
+| Hold a large button | Show its description without pressing it |
+
+In a battle, large copies of the small round buttons appear: menu, powers and objectives at the top left, and
+the selected unit's or building's commands at the bottom right. They are about 9 mm wide where the screen
+allows. Touches that land just beside other small round controls are moved onto them.
 
 They live in `phone/` and use OpenBFME's existing camera and mouse functions, so its code is not modified.
 
@@ -135,8 +141,9 @@ Game files go in `/storage/emulated/0/Android/data/org.bfmeport.phone/files/game
     python -m unittest discover -s tests -t .
     <godot> --headless --path phone -s tests/run.gd
 
-`python -m bfmeport touchtest` plays a real skirmish on a Windows PC. It needs your games and the Windows
-engine (`python -m bfmeport engine windows`, with llvm-mingw in `toolchain/llvm`).
+`python -m bfmeport touchtest` plays a real skirmish on a Windows PC. Add `--size 1024x768` for a
+tablet's shape. It needs your games and the Windows engine
+(`python -m bfmeport engine windows`, with llvm-mingw in `toolchain/llvm`).
 
 ## Privacy
 
