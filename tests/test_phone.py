@@ -1,8 +1,10 @@
 import hashlib
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
 
+from bfmeport.bundle import bundle
 from bfmeport.errors import InstallError
 from bfmeport.phone import prepare
 from tests.test_big import make_big
@@ -30,6 +32,16 @@ class PhoneTests(unittest.TestCase):
         self.assertEqual(self.run_it()["copied"], 3)
         got = sorted(p.relative_to(self.out).as_posix() for p in self.out.rglob("*") if p.is_file())
         self.assertEqual(got, ["bfme2/INI.big", "bfme2/apt/Menu.big", "bfme2/intro.vp6", "prepared.json"])
+
+    def test_bundle_holds_every_file_and_notices_damage(self):
+        self.out = self.dir / "work/phone"
+        self.run_it()
+        r = bundle(self.dir / "work")
+        with tarfile.open(r["file"]) as t:
+            self.assertEqual(t.getnames(), ["game/bfme2/INI.big", "game/bfme2/apt/Menu.big", "game/bfme2/intro.vp6"])
+        (self.out / "bfme2/intro.vp6").write_bytes(b"MOVIE")
+        with self.assertRaisesRegex(InstallError, "changed"):
+            bundle(self.dir / "work")
 
     def test_resumes(self):
         self.run_it()

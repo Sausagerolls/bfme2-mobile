@@ -21,7 +21,7 @@ jobs:
       - run: toolchain/godot/Godot.app/Contents/MacOS/Godot --headless --path phone -s tests/run.gd
       - run: python -m bfmeport engine ios
       - run: python -m bfmeport app ios --team ABCDE12345 --bundle-id org.example.bfme
-      - run: cat out/app-ios.log
+      - run: cat out/app-ios.log || true
         if: failure()
       - run: xcodebuild -project out/xcode/bfme.xcodeproj -scheme bfme -configuration Debug -sdk iphoneos -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO build | tail -40
         shell: bash -eo pipefail {0}

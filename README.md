@@ -48,7 +48,7 @@ project, not affiliated with or endorsed by EA, the OpenBFME team or any rights 
 
 - [ ] The Battle for Middle-earth II, patched to 1.06, and The Rise of the Witch-king, patched to 2.01, both
       in English, installed on a Windows PC
-- [ ] The prepared `phone` folder from that PC (about 8.3 GB), and a way to move it to the Mac, such as an
+- [ ] The bundle made on that PC (about 8.3 GB), and a way to move it to the Mac, such as an
       exFAT USB drive
 
 ## iOS: steps
@@ -59,8 +59,14 @@ project, not affiliated with or endorsed by EA, the OpenBFME team or any rights 
     .venv\Scripts\python -m pip install -r requirements.txt
     .venv\Scripts\python -m bfmeport setup
     .venv\Scripts\python -m bfmeport phone
+    .venv\Scripts\python -m bfmeport bundle
 
-This writes `out\phone`, holding `bfme2` and `rotwk`. Copy that folder to the Mac and rename it `game`.
+This writes `out\bfme-game-files.tar` (about 8.3 GB) and a small `.sha256` file. Copy both to the Mac; the
+drive must be exFAT, as FAT32 cannot hold files over 4 GB. On the Mac, in the folder with both files:
+
+    shasum -a 256 -c bfme-game-files.tar.sha256     # should say OK
+    tar -xf bfme-game-files.tar                     # makes the "game" folder
+
 Your installed games are only read, never changed.
 
 **2. On the Mac: get the tools**

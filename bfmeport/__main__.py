@@ -31,7 +31,8 @@ def main() -> int:
     b.add_argument("target", choices=("ios", "android"))
     b.add_argument("--team", default="", help="iOS: your Apple Team ID")
     b.add_argument("--bundle-id", default="org.bfmeport.phone", help="iOS: must be unique to you")
-    for x in (p, t, e, b):
+    m = sub.add_parser("bundle", help="pack the prepared game files into one file to move to a Mac")
+    for x in (p, t, e, b, m):
         x.add_argument("--out", type=Path, default=Path("out"))
     a = ap.parse_args()
     log = lambda s: print(s, file=sys.stderr)
@@ -42,6 +43,9 @@ def main() -> int:
         elif a.command == "phone":
             from .phone import prepare
             r = prepare(games(a), a.out / "phone", a.dry_run, log=log)
+        elif a.command == "bundle":
+            from .bundle import bundle
+            r = bundle(a.out)
         elif a.command == "engine":
             from .engine import build_engine
             r = build_engine(a.target, a.out)

@@ -18,7 +18,11 @@ def options(target: str) -> list[str]:
     if target == "ios":
         if not MAC:
             raise BuildError("the iOS library can only be built on a Mac with Xcode")
-        return ["-DCMAKE_SYSTEM_NAME=iOS", "-DCMAKE_OSX_SYSROOT=iphoneos", "-DCMAKE_OSX_ARCHITECTURES=arm64",
+        p = subprocess.run(["xcrun", "--sdk", "iphoneos", "--show-sdk-path"], capture_output=True, text=True)
+        if p.returncode:
+            raise BuildError("Xcode's iOS SDK was not found. Open Xcode once, then see README step 2 (xcode-select)")
+        # the full path: OpenBFME's build passes a bare SDK name straight to the compiler
+        return ["-DCMAKE_SYSTEM_NAME=iOS", f"-DCMAKE_OSX_SYSROOT={p.stdout.strip()}", "-DCMAKE_OSX_ARCHITECTURES=arm64",
                 f"-DCMAKE_OSX_DEPLOYMENT_TARGET={IOS_MINIMUM}"]
     if target == "android":
         ndk = next(iter(sorted((TOOLS / "ndk").glob("android-ndk-*"))), None)
@@ -36,7 +40,7 @@ def build_engine(target: str, out: Path) -> dict:
         raise BuildError("OpenBFME is missing; run: python -m bfmeport setup")
     folder = out.resolve() / ("win" if target == "windows" else target)
     for args in (["-S", OPENBFME / "engine", "-B", folder, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DOPENBFME_BUILD_TESTS=OFF", *options(target)],
-                 ["--build", folder, "--target", "openbfme"]):
+                 ["--build", folder, "--target", "openbfme", "--", "-k", "0"]):
         try:
             code = subprocess.run(["cmake", *args], cwd=ROOT).returncode
         except FileNotFoundError:
