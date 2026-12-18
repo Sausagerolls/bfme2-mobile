@@ -41,7 +41,7 @@ package/name="OpenBFME phone test"
 package/signed=true
 screen/immersive_mode=true
 user_data_backup/allow=false
-command_line/extra_args="-- --classic-mouse"
+command_line/extra_args=""
 ''' % PACKAGE
 IOS = '''[preset.0]
 name="iOS"
@@ -76,11 +76,25 @@ def replace_once(text: str, old: str, new: str) -> str:
     return text.replace(old, new)
 
 
+REPORT = "This is an unofficial phone version. Please do not report its problems to OpenBFME, but at github.com/Sausagerolls/bfme2-mobile."
+
+
 def assemble(dest: Path, platform: str | None, preset: str = "", testing: str = "") -> Path:
     shutil.rmtree(dest, ignore_errors=True)
     shutil.copytree(SOURCE, dest, ignore=shutil.ignore_patterns(".godot", "*.debug", "*.pdb", "*.cpp", OUTPUT["android"], OUTPUT["android-emulator"], OUTPUT["ios"]))
     shutil.copytree(ROOT / "phone", dest / "phone", ignore=shutil.ignore_patterns(".godot", "tests", "project.godot"))
     make_loadable(dest)
+    release = dest / "scripts/release/release.gd"
+    text = release.read_text(encoding="utf-8")
+    for name, why in (("REPORT_HINT", ""), ("NO_LOG_REPORT_HINT", "No session log was created. ")):
+        line = next(x for x in text.splitlines() if x.startswith(f"const {name} := "))
+        text = replace_once(text, line + "\n", f'const {name} := "{why}{REPORT}"\n')
+    release.write_text(text, encoding="utf-8", newline="\n")
+    # OpenBFME's low graphics shader for the ground does not compile: the call lacks the ground's colour, which the full one passes
+    low = dest / "shaders/terrain_low.gdshader"
+    low.write_text(replace_once(low.read_text(encoding="utf-8"), "sel_alpha_at(vec3(v_sage_xy, 0.0), false);",
+                                "sel_alpha_at(vec3(v_sage_xy, 0.0), false, clamp(output_gamma == 1.0 ? ALBEDO : shadow_to_gamma(ALBEDO), 0.0, 1.0));"),
+                   encoding="utf-8", newline="\n")
     if platform:
         shutil.copy2(BIN / OUTPUT[platform], dest / "bin" / PACKED[platform])
     if testing:
@@ -89,7 +103,8 @@ def assemble(dest: Path, platform: str | None, preset: str = "", testing: str = 
     text = project.read_text(encoding="utf-8")
     text = replace_once(text, "[autoload]\n", '[autoload]\n\nPhone="*res://phone/phone.gd"' + ('\nTouchTest="*res://phone/real_game.gd"' if testing else ""))
     text = replace_once(text, 'config/name="OpenBFME"\n', 'config/name="OpenBFME"\nconfig/icon="res://phone/icon.png"\n')
-    text = replace_once(text, "window/size/viewport_height=720\n", "window/size/viewport_height=720\nwindow/handheld/orientation=4\n")
+    text = replace_once(text, "window/size/viewport_height=720\n", "window/size/viewport_height=720\nwindow/handheld/orientation=4\n"
+                        "window/frame_pacing/android/enable_frame_pacing=false\n")  # with it, some drivers never show a frame and then hang
     text = replace_once(text, 'config/name="OpenBFME"\n', 'config/name="OpenBFME"\nconfig/quit_on_go_back=false\n')
     project.write_text(text, encoding="utf-8", newline="\n")
     ext = dest / "openbfme.gdextension"
@@ -132,10 +147,11 @@ def touch_test(out: Path, bfme2: Path, rotwk: Path, size: str = "1600x720", menu
     battle = [] if menus else ["--auto", "--advance=600", "--seed=7", "--start-spot=0"]
     with open(log, "w", encoding="utf-8") as f:
         code = subprocess.run([godot(), "--path", project, "--rendering-method", "mobile", "--windowed", "--resolution", size, "--",
-                               *battle, "--classic-mouse", "--touch-test", f"--touch-shots={shots}"],
+                               *battle, "--touch-test", f"--touch-shots={shots}"],
                               stdout=f, stderr=subprocess.STDOUT, env=env, timeout=540).returncode
-    lines = [x for x in log.read_text(encoding="utf-8", errors="replace").splitlines() if x.startswith("TOUCH")]
-    return {"exit": code, "results": lines, "pictures": str(shots)}
+    text = log.read_text(encoding="utf-8", errors="replace").splitlines()
+    lines = [x for x in text if x.startswith(("TOUCH", "SHADER ERROR", "SCRIPT ERROR"))]
+    return {"exit": code or int(any("ERROR" in x for x in lines)), "results": lines, "pictures": str(shots)}
 
 
 def export(project: Path, name: str, target: Path, log: Path, env: dict | None = None) -> list[str]:
@@ -163,12 +179,14 @@ def game_files(names) -> list[str]:
     return [f"game file in the app: {n}" for n in names if n.lower().endswith((".big", ".w3d", ".vp6", ".dat", ".exe", ".dll"))]
 
 
-def build_android(out: Path, emulator: bool = False) -> dict:
+def build_android(out: Path, emulator: bool = False, play: bool = False) -> dict:
+    """play: an app that plays itself with touches and saves pictures in its own storage, for testing"""
     need("android")
     out = out.resolve()
     project, apk, log = assemble(
         out / "app-android", "android-emulator" if emulator else "android",
         ANDROID.replace("arm64-v8a=true", "arm64-v8a=false").replace("x86_64=false", "x86_64=true") if emulator else ANDROID,
+        testing="real_menu.gd" if play else "",
     ), out / ("bfme-emulator-test.apk" if emulator else "bfme-phone-test.apk"), out / "app-android.log"
     apk.unlink(missing_ok=True)
     errors = export(project, "Android", apk, log, configure_godot())

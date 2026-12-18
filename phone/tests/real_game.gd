@@ -90,7 +90,7 @@ func _run() -> void:
 	for c in phone.get_children():
 		if c is CanvasLayer and "items" in c: dock = c
 	await wait(0.5)
-	print("TOUCH dock size ", dock.size, " items ", dock.items.map(func(i): return [i.id, i.at.round(), i.source.round()]), " snaps ", dock.snaps.size())
+	print("TOUCH dock size ", dock.size, " items ", dock.items.map(func(i): return [i.id, i.at.round(), i.get("source", Vector2.INF).round()]), " snaps ", dock.snaps.size())
 	var times: Array = []
 	for on in [true, false, true, false]:
 		dock.visible = on

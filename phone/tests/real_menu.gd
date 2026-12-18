@@ -11,7 +11,9 @@ var count := 0
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--touch-shots="): shots = a.trim_prefix("--touch-shots=")
-	Engine.max_fps = 60
+	if shots == "":
+		shots = OS.get_user_data_dir().path_join("shots")
+		DirAccess.make_dir_recursive_absolute(shots)
 	phone = get_node("/root/Phone")
 	get_tree().create_timer(420.0).timeout.connect(func(): print("TOUCH FAIL ran out of time"); get_tree().quit(1))
 	_run()
@@ -38,7 +40,7 @@ func slide(i: int, from: Vector2, to: Vector2, steps := 15) -> void:
 
 ## A window in the background is otherwise held to a few frames a second, and the game sets this again as it starts.
 func _process(_delta: float) -> void:
-	if DisplayServer.window_get_vsync_mode() != DisplayServer.VSYNC_DISABLED:
+	if not OS.has_feature("mobile") and DisplayServer.window_get_vsync_mode() != DisplayServer.VSYNC_DISABLED:
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = 60
 
@@ -145,7 +147,7 @@ func _run() -> void:
 	var list := gadget("MapList", "list")
 	var m := middle(list)
 	var pos: int = list.get("display_pos", -1)
-	send(0, m, true); await slide(0, m, m + Vector2(0, -70)); send(0, m + Vector2(0, -70), false); await wait(0.8)
+	send(0, m, true); await slide(0, m, m + Vector2(0, -7.0 * menu().mm)); send(0, m + Vector2(0, -7.0 * menu().mm), false); await wait(0.8)
 	note("dragging the map list scrolls it", gadget("MapList", "list").get("display_pos", -1) > pos, [pos, gadget("MapList", "list").get("display_pos", -1)])
 	var was: int = gadget("MapList", "list").get("selected", -1)
 	await tap(m, 0.08, 1.0)

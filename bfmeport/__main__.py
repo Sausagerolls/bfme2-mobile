@@ -31,6 +31,7 @@ def main() -> int:
     e.add_argument("target", choices=("ios", "macos", "android", "android-emulator", "windows"))
     b = sub.add_parser("app", help="make the Android app or the Xcode project")
     b.add_argument("target", choices=("ios", "android", "android-emulator"))
+    b.add_argument("--play", action="store_true", help="Android: an app that tests itself instead of waiting for you")
     b.add_argument("--team", default="", help="iOS: your Apple Team ID")
     b.add_argument("--bundle-id", default="org.bfmeport.phone", help="iOS: must be unique to you")
     i = sub.add_parser("install", help="put the app and your game files on your Android phone by USB")
@@ -56,7 +57,7 @@ def main() -> int:
             r = build_engine(a.target, a.out)
         elif a.command == "app":
             from .app import build_android, build_ios
-            r = build_android(a.out, a.target != "android") if a.target != "ios" else build_ios(a.out, a.team, a.bundle_id)
+            r = build_android(a.out, a.target != "android", a.play) if a.target != "ios" else build_ios(a.out, a.team, a.bundle_id)
         elif a.command == "install":
             from .install_android import install
             r = install(a.out, a.device, a.apk)

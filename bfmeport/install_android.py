@@ -31,10 +31,12 @@ def run(serial: str, *args: str) -> str:
 
 
 def find_phone(wanted: str | None) -> str:
-    lines = subprocess.run([adb(), "devices"], capture_output=True, text=True).stdout.splitlines()[1:]
-    found = dict(x.split("\t")[:2] for x in lines if "\t" in x)
-    if wanted:
-        found = {k: v for k, v in found.items() if k == wanted}
+    for _ in range(10):                       # a phone takes a few seconds to appear
+        lines = subprocess.run([adb(), "devices"], capture_output=True, text=True).stdout.splitlines()[1:]
+        found = {k: v for k, v in (x.split("\t")[:2] for x in lines if "\t" in x) if wanted in (None, k)}
+        if found and "offline" not in found.values():
+            break
+        time.sleep(1)
     if "unauthorized" in found.values():
         raise BuildError("unlock the phone and accept the 'Allow USB debugging?' question, then try again")
     ready = [k for k, v in found.items() if v == "device"]

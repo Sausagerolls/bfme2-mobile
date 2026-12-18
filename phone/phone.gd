@@ -3,6 +3,7 @@ extends Node
 
 const TouchInput := preload("touch_input.gd")
 const TouchDock := preload("touch_dock.gd")
+const BOX_BUTTON_MM := 8.0
 const ANDROID_FOLDER := "/storage/emulated/0/Android/data/org.bfmeport.phone/files/game"
 
 
@@ -23,13 +24,16 @@ func _enter_tree() -> void:
 	OS.set_environment("OPENBFME_CRASH_UPLOAD", "0")
 	OS.set_environment("OPENBFME_NO_UPDATE_CHECK", "1")
 	OS.set_environment("OPENBFME_NO_ONLINE_COUNT", "1")
+	if on_phone or OS.get_cmdline_user_args().has("--touch-test"):
+		first_settings(OS.get_user_data_dir().path_join("openbfme-display.cfg"), on_phone)
 	if on_phone:
-		first_settings(OS.get_user_data_dir().path_join("openbfme-display.cfg"))
 		# the app's own storage: Documents on iOS, and where `bfmeport install` puts them on Android
 		var folder := OS.get_user_data_dir().path_join("game")
 		if OS.has_feature("android") and not missing_parts(folder).is_empty():
 			folder = ANDROID_FOLDER
 		var missing := missing_parts(folder)
+		if not OS.get_cmdline_user_args().is_empty():   # OpenBFME would take this for a test and not keep profiles
+			push_error("PHONE unexpected start options: %s" % OS.get_cmdline_user_args())
 		print("PHONE game files in ", folder, " missing: ", missing)
 		if missing.is_empty():
 			OS.set_environment("BFME2_INSTALL", folder.path_join("bfme2"))
@@ -46,6 +50,34 @@ func _enter_tree() -> void:
 		_touch = touch
 		add_child(touch)
 		add_child(touch.dock)
+		get_tree().node_added.connect(_watch_boxes)
+	if on_phone:
+		_no_crash_notice.call_deferred()
+
+
+## Phones close apps without warning, so OpenBFME would report a crash at almost every start. Its log still says so.
+func _no_crash_notice() -> void:
+	var release := get_node_or_null("/root/Release")
+	if release != null:
+		release.previous_crash_log = ""
+
+
+func _watch_boxes(node: Node) -> void:
+	if node is AcceptDialog:
+		node.about_to_popup.connect(_enlarge.bind(node), CONNECT_DEFERRED)
+
+
+## Message boxes: large enough to read and press, and still on the screen.
+func _enlarge(box: AcceptDialog) -> void:
+	var view := get_viewport().get_visible_rect().size
+	var room := view * 0.94 / Vector2(box.size)
+	var z := minf(BOX_BUTTON_MM * _touch.menu.mm / maxf(box.get_ok_button().size.y, 1.0), minf(room.x, room.y))
+	if z > 1.0 and box.content_scale_factor == 1.0:
+		var large := Vector2(box.size) * z
+		box.content_scale_factor = z
+		box.min_size = Vector2i.ZERO
+		box.size = Vector2i(large)
+		box.position = Vector2i((view - large) * 0.5)
 
 
 ## OpenBFME's menu player while a menu has the input.
@@ -65,11 +97,11 @@ func _notification(what: int) -> void:
 
 
 ## Start on OpenBFME's low graphics preset: smaller textures, fewer effects. The player can change it in Options.
-static func first_settings(file: String) -> void:
+static func first_settings(file: String, whole_screen: bool) -> void:
 	if FileAccess.file_exists(file):
 		return
 	var c := ConfigFile.new()
-	var start := {"preset": "low", "probe": "low", "render_scale": 0.7, "scaler": "bilinear", "max_fps": 60}
+	var start := {"window_mode": "borderless" if whole_screen else "windowed", "preset": "low", "probe": "low", "render_scale": 0.7, "scaler": "bilinear", "max_fps": 60}
 	for k in start:
 		c.set_value("display", k, start[k])
 	c.save(file)

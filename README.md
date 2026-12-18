@@ -16,10 +16,12 @@ project, not affiliated with or endorsed by EA, the OpenBFME team or any rights 
 |---|---|
 | Prepare game files on a PC | Works with English BFME2 1.06 + Witch-king 2.01 |
 | Touch gestures | Work in a real skirmish on a PC, using simulated touches |
-| Android | The app builds. It has never been run on a phone |
+| Android | Plays a skirmish from the main menu on a *virtual* Android 15 phone. **Never run on a real one** |
 | iOS | Builds on a GitHub-hosted Mac with Xcode 26, unsigned. **Never run on an iPhone or iPad** |
-| Finger-sized battle buttons | Work in the same PC test, at phone and tablet shapes |
-| Finger-sized menus | Not started; menus are the original size |
+| Touch menus and battle buttons | Work in the PC and virtual phone tests, at phone and tablet shapes |
+
+A battle used about 2.3 GB of memory on the virtual phone, so expect trouble on devices with 4 GB or less.
+Speed on real phones is unknown.
 
 ## iOS: what you need
 
@@ -119,31 +121,54 @@ graphics effects the phone cannot draw, and running out of memory while loading 
 | Hold, then drag | Selection box |
 | Two-finger tap | Cancel or deselect |
 | Hold a large button | Show its description without pressing it |
+| Android's Back | Close a screen, or open the pause menu |
 
-In a battle, large copies of the small round buttons appear: menu, powers and objectives at the top left, and
-the selected unit's or building's commands at the bottom right. They are about 9 mm wide where the screen
-allows. Touches that land just beside other small round controls are moved onto them.
+**In a battle**, large copies of the small round buttons appear: menu, powers and objectives at the top left,
+and the selected unit's or building's commands at the bottom right. They are about 9 mm wide where the screen
+allows. Touches that land just beside other small round controls are moved onto them. There are also:
 
-They live in `phone/` and use OpenBFME's existing camera and mouse functions, so its code is not modified.
+- **All** selects every fighting unit, **Base** moves the camera home, and **?** shows these controls
+- **1** to **4** are groups: hold to save the selected units, tap to select them, tap twice to go to them
+
+Leaving the app during a battle pauses it.
+
+**In menus**, small menus are enlarged by themselves. Pinch to enlarge the full ones, such as the skirmish
+setup. Drag a list to scroll it. Tapping a text field opens the phone's keyboard.
+
+The touch controls live in `phone/` and use OpenBFME's existing functions. The app is built from a copy of
+OpenBFME's Godot project with a few small changes, all made in `bfmeport/app.py` and `bfmeport/scripts.py`:
+one script that overflows a phone's stack, one shader that does not compile, the start-up and display
+settings, and the text saying where to report problems. Please report problems with this app here, not to
+OpenBFME.
 
 ## Android
 
-Needs the Android NDK r28c in `toolchain/ndk`, the Android SDK (build-tools 36, platform 36) in
-`toolchain/sdk` and a JDK 17 in `toolchain/jdk`. Currently Windows only.
+Currently built on Windows only. It needs the Android NDK r28c in `toolchain/ndk`, the Android SDK (platform-tools,
+build-tools 36, platform 36) in `toolchain/sdk` and a JDK 17 in `toolchain/jdk`.
 
+    python -m bfmeport phone            # prepare your game files
     python -m bfmeport engine android
     python -m bfmeport app android
 
-Game files go in `/storage/emulated/0/Android/data/org.bfmeport.phone/files/game`.
+On the phone (64-bit ARM, Vulkan, about 10 GB free): open Settings > About phone and tap *Build number* seven
+times, then turn on *USB debugging* in Developer options. Connect it by USB, accept the question on its screen, and run:
+
+    python -m bfmeport install
+
+This installs the app and copies about 8.3 GB into its private storage. If it is interrupted, run it again and
+it continues. Uninstalling the app also deletes the copied files and your saves.
 
 ## Tests
 
     python -m unittest discover -s tests -t .
     <godot> --headless --path phone -s tests/run.gd
 
-`python -m bfmeport touchtest` plays a real skirmish on a Windows PC. Add `--size 1024x768` for a
-tablet's shape. It needs your games and the Windows engine
+`python -m bfmeport touchtest` plays a real skirmish on a Windows PC, and `touchtest --menus` goes from the
+main menu into a battle and back. Add `--size 1024x768` for a tablet's shape. It needs your games and the Windows engine
 (`python -m bfmeport engine windows`, with llvm-mingw in `toolchain/llvm`).
+
+For a virtual phone (x86_64, Android 15), build with the target `android-emulator`. Adding `--play` to the
+`app` command makes an app that runs the menu test by itself.
 
 ## Privacy
 

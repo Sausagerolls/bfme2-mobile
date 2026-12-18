@@ -19,6 +19,7 @@ var _scrolled := 0.0
 var _typing := false
 var _field := Rect2()            # the text field being typed in, on the canvas
 var _keyboard_up := false
+var _hinted := false           # the pinch hint was shown since the app started
 var dock: CanvasLayer = null   # the enlarged buttons, if any
 var _dock_finger := -1
 var _dock_item := {}
@@ -154,6 +155,29 @@ func back() -> void:
 		_queue.append(e)
 
 
+## A line of text at the top of the screen for a few seconds. It takes no touches.
+func _show_hint(text: String) -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 90
+	var label := Label.new()
+	label.text = text
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.add_theme_font_size_override("font_size", int(menu.mm * 3.2))
+	var back := StyleBoxFlat.new()
+	back.bg_color = Color(0.0, 0.0, 0.0, 0.85)
+	back.set_corner_radius_all(int(menu.mm))
+	back.set_content_margin_all(menu.mm * 1.5)
+	label.add_theme_stylebox_override("normal", back)
+	layer.add_child(label)
+	add_child(layer)
+	label.position = Vector2((menu.view.x - label.get_combined_minimum_size().x) * 0.5, menu.mm * 2.0)
+	var fade := label.create_tween()
+	fade.tween_interval(5.0)
+	fade.tween_property(label, "modulate:a", 0.0, 0.6)
+	fade.tween_callback(layer.queue_free)
+
+
 func _type_into(aim: Dictionary) -> void:
 	if aim.kind == "entry":
 		_typing = true
@@ -187,6 +211,9 @@ func _tend_menu(delta: float) -> void:
 			_look_due = LOOK_EVERY
 			menu.look(shell)
 		menu.step(delta)
+		if menu.wants_pinch and not _hinted:
+			_hinted = true
+			_show_hint("Pinch with two fingers to make this larger")
 	if _typing:                               # keep the field above the phone's keyboard
 		var covered := DisplayServer.virtual_keyboard_get_height() / maxf(get_viewport().get_screen_transform().get_scale().y, 0.01)
 		_keyboard_up = _keyboard_up or covered > 0.0
@@ -277,6 +304,8 @@ func _perform(a: Dictionary) -> void:
 		"rotate":
 			if h != null:
 				h.trackpad_rotate(rad_to_deg(a.radians), at)
+	if shell != null and a.kind in ["tap", "release"]:
+		_move(Vector2(-1, -1))                  # a finger that left points at nothing: no description stays up
 
 
 func _scroll(delta: float, at: Vector2) -> void:

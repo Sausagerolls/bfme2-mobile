@@ -100,9 +100,9 @@ static func arrange(commands: Array, system: Array, view: Vector2, area: Rect2, 
 	var down := 0
 	for i in system.size():
 		var s: Dictionary = system[i].duplicate()
-		if str(s.id).is_valid_int():               # the groups run down the left edge, above the minimap
+		if str(s.id).is_valid_int():               # the groups, two by two, between the top row and the minimap
+			s.at = Vector2(area.position.x + d * 0.62 + (down % 2) * step, area.position.y + d * 0.62 + (1 + down / 2) * step)
 			down += 1
-			s.at = Vector2(area.position.x + d * 0.62, area.position.y + d * 0.62 + down * minf(step, (view.y * 0.66 - area.position.y - d * 1.12) / GROUPS))
 		else:
 			s.at = Vector2(area.position.x + d * 0.62 + across * step, area.position.y + d * 0.62)
 			across += 1
