@@ -1,0 +1,62 @@
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from .errors import BuildError, InstallError
+
+
+def games(a) -> dict[str, Path]:
+    from .phone import GAMES, find
+    roots = {"bfme2": a.game or find("bfme2"), "rotwk": a.rotwk or find("rotwk")}
+    for game, root in roots.items():
+        if root is None:
+            raise InstallError(f"{GAMES[game][0]} was not found; pass --game and --rotwk")
+    return roots
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(prog="bfmeport", description="Run your own copy of BFME2 and Rise of the Witch-king on a phone.")
+    sub = ap.add_subparsers(dest="command", required=True)
+    sub.add_parser("setup", help="fetch OpenBFME, Godot and its export templates")
+    p = sub.add_parser("phone", help="check your games and prepare their files for a phone")
+    p.add_argument("--dry-run", action="store_true", help="check without copying")
+    t = sub.add_parser("touchtest", help="play a skirmish on this PC with simulated touches (Windows)")
+    for x in (p, t):
+        x.add_argument("--game", type=Path, help="BFME2 folder")
+        x.add_argument("--rotwk", type=Path, help="Rise of the Witch-king folder")
+    e = sub.add_parser("engine", help="build the engine library")
+    e.add_argument("target", choices=("ios", "android", "windows"))
+    b = sub.add_parser("app", help="make the Android app or the Xcode project")
+    b.add_argument("target", choices=("ios", "android"))
+    b.add_argument("--team", default="", help="iOS: your Apple Team ID")
+    b.add_argument("--bundle-id", default="org.bfmeport.phone", help="iOS: must be unique to you")
+    for x in (p, t, e, b):
+        x.add_argument("--out", type=Path, default=Path("out"))
+    a = ap.parse_args()
+    log = lambda s: print(s, file=sys.stderr)
+    try:
+        if a.command == "setup":
+            from .tools import setup
+            r = setup()
+        elif a.command == "phone":
+            from .phone import prepare
+            r = prepare(games(a), a.out / "phone", a.dry_run, log=log)
+        elif a.command == "engine":
+            from .engine import build_engine
+            r = build_engine(a.target, a.out)
+        elif a.command == "app":
+            from .app import build_android, build_ios
+            r = build_android(a.out) if a.target == "android" else build_ios(a.out, a.team, a.bundle_id)
+        else:
+            from .app import touch_test
+            g = games(a)
+            r = touch_test(a.out, g["bfme2"], g["rotwk"])
+    except (InstallError, BuildError, OSError, ValueError) as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 1
+    print(json.dumps(r, indent=2))
+    return 0
+
+
+sys.exit(main())

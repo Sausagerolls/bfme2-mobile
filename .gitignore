@@ -1,0 +1,22 @@
+.venv/
+__pycache__/
+.DS_Store
+/out/
+/toolchain/
+/openbfme/
+/phone/.godot/
+*.import
+*.uid
+# never commit game files, builds or signing material
+*.big
+*.dat
+*.vp6
+*.w3d
+*.dds
+*.exe
+*.dll
+*.apk
+*.ipa
+*.keystore
+*.p12
+*.mobileprovision

@@ -1,0 +1,27 @@
+name: iOS build
+# Checks that the engine and the Xcode project build. No game files, no signing, nothing uploaded.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: python -m pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -t .
+      - run: python -m bfmeport setup
+      - run: toolchain/godot/Godot.app/Contents/MacOS/Godot --headless --path phone -s tests/run.gd
+      - run: python -m bfmeport engine ios
+      - run: python -m bfmeport app ios --team ABCDE12345 --bundle-id org.example.bfme
+      - run: cat out/app-ios.log
+        if: failure()
+      - run: xcodebuild -project out/xcode/bfme.xcodeproj -scheme bfme -configuration Debug -sdk iphoneos -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO build | tail -40
+        shell: bash -eo pipefail {0}

@@ -1,0 +1,97 @@
+# Drives the real game with simulated touches and saves pictures. Used only by `bfmeport touchtest`.
+extends Node
+
+var shots := ""
+var results: Array = []
+
+
+func _ready() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--touch-shots="): shots = a.trim_prefix("--touch-shots=")
+	_run()
+
+
+# By the clock: the engine's timers run early when a long frame has just passed.
+func wait(s: float) -> void:
+	var until := Time.get_ticks_msec() + int(s * 1000.0)
+	while Time.get_ticks_msec() < until: await get_tree().process_frame
+
+
+func send(i: int, at: Vector2, down: bool) -> void:
+	var e := InputEventScreenTouch.new()
+	e.index = i; e.position = at; e.pressed = down
+	get_viewport().push_input(e, true)
+
+
+func slide(i: int, from: Vector2, to: Vector2, steps := 15) -> void:
+	for s in steps:
+		var e := InputEventScreenDrag.new()
+		e.index = i; e.position = from.lerp(to, (s + 1.0) / steps); e.relative = (to - from) / steps
+		get_viewport().push_input(e, true)
+		await get_tree().process_frame
+
+
+func shot(name: String) -> void:
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(shots.path_join(name + ".png"))
+
+
+func note(name: String, ok: bool, detail: Variant) -> void:
+	results.append(ok)
+	print("TOUCH %s %s: %s" % ["PASS" if ok else "FAIL", name, detail])
+
+
+func _run() -> void:
+	var phone := get_node("/root/Phone")
+	var hud: Object = null
+	for i in 600:
+		hud = phone._find_hud()
+		if hud != null: break
+		await wait(0.5)
+	if hud == null:
+		print("TOUCH FAIL the battle never started"); get_tree().quit(1); return
+	await wait(12.0)
+	var size := get_viewport().get_visible_rect().size
+	var mid := size * Vector2(0.5, 0.42)
+	print("TOUCH view ", size, " camera ", hud.get_camera())
+	var home: Vector2 = hud.get_camera().position
+	await shot("1-start")
+	# the two builders stand to the right of the fortress at the start of this map
+	var a := size * Vector2(0.70, 0.64); var b := size * Vector2(0.995, 0.90)
+	send(0, a, true); await wait(0.5); await slide(0, a, b, 25); await wait(0.1); await shot("2-box"); send(0, b, false); await wait(1.0)
+	var picked: Array = Array(hud.get_selection())
+	note("hold and drag selects units", picked.size() > 0, picked)
+	await shot("3-selected")
+	send(0, mid, true); send(1, mid + Vector2(90, 0), true); await wait(0.1); send(1, mid + Vector2(90, 0), false); send(0, mid, false); await wait(1.0)
+	note("two-finger tap clears the selection", picked.size() > 0 and hud.get_selection().size() == 0, hud.get_selection())
+	var unit := size * Vector2(0.742, 0.728)
+	send(0, unit, true); await wait(0.08); send(0, unit, false); await wait(1.0)
+	var one: Array = Array(hud.get_selection())
+	note("tap selects one unit", one.size() == 1, one)
+	await shot("4-tapped")
+	var goal := size * Vector2(0.60, 0.86)
+	send(0, goal, true); await wait(0.08); send(0, goal, false); await wait(5.0)
+	note("tapping the ground keeps the unit selected", one.size() == 1 and Array(hud.get_selection()) == one, hud.get_selection())
+	await shot("5-after-order")
+	var before: Dictionary = hud.get_camera()
+	var steady: bool = before.position == home
+	send(0, mid, true); await slide(0, mid, mid + Vector2(220, 0)); send(0, mid + Vector2(220, 0), false)
+	await wait(0.4)
+	note("drag moves the camera", str(hud.get_camera()) != str(before), [hud.get_camera().position, hud.get_camera().height_above_ground, hud.get_camera().angle])
+	await shot("6-after-drag-right")
+	before = hud.get_camera()
+	send(0, mid, true); send(1, mid + Vector2(120, 0), true); await slide(1, mid + Vector2(120, 0), mid + Vector2(300, 0))
+	send(1, mid, false); send(0, mid, false); await wait(0.4)
+	note("pinch zooms", str(hud.get_camera()) != str(before), [hud.get_camera().position, hud.get_camera().height_above_ground, hud.get_camera().angle])
+	await shot("7-after-pinch")
+	before = hud.get_camera()
+	send(0, mid, true); send(1, mid + Vector2(250, 0), true)
+	for d in 40:
+		var e := InputEventScreenDrag.new(); e.index = 1; e.position = mid + Vector2.from_angle(deg_to_rad(d + 1)) * 250
+		get_viewport().push_input(e, true); await get_tree().process_frame
+	send(1, mid, false); send(0, mid, false); await wait(0.4)
+	note("twist rotates", str(hud.get_camera()) != str(before), [hud.get_camera().position, hud.get_camera().height_above_ground, hud.get_camera().angle])
+	await shot("8-after-twist")
+	note("the camera stayed still during selection and orders", steady, "")
+	print("TOUCH DONE %d of %d" % [results.count(true), results.size()])
+	get_tree().quit(0 if not results.has(false) else 1)
