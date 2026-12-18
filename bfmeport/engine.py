@@ -13,7 +13,8 @@ OUTPUT = {
     "android": "openbfme.android.template_debug.arm64.so",
     "windows": "openbfme.windows.template_debug.x86_64.dll",
 }
-IOS_MINIMUM = "16.0"
+IOS_MINIMUM = "16.0"  # oldest device version
+IOS_SDK = 26           # oldest SDK that Godot 4.7.2's iOS template links with
 
 
 def options(target: str) -> list[str]:
@@ -23,6 +24,9 @@ def options(target: str) -> list[str]:
         p = subprocess.run(["xcrun", "--sdk", "iphoneos", "--show-sdk-path"], capture_output=True, text=True)
         if p.returncode:
             raise BuildError("Xcode's iOS SDK was not found. Open Xcode once, then see README step 2 (xcode-select)")
+        sdk = subprocess.run(["xcrun", "--sdk", "iphoneos", "--show-sdk-version"], capture_output=True, text=True).stdout.strip()
+        if int(sdk.split(".")[0] or 0) < IOS_SDK:
+            raise BuildError(f"Xcode {IOS_SDK} or later is needed (this one has the iOS {sdk} SDK); Godot's iOS files use it")
         # the full path: OpenBFME's build passes a bare SDK name straight to the compiler
         return ["-DCMAKE_SYSTEM_NAME=iOS", "-DCMAKE_SYSTEM_PROCESSOR=arm64", f"-DCMAKE_OSX_SYSROOT={p.stdout.strip()}", "-DCMAKE_OSX_ARCHITECTURES=arm64",
                 f"-DCMAKE_OSX_DEPLOYMENT_TARGET={IOS_MINIMUM}"]

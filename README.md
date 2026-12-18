@@ -24,8 +24,8 @@ project, not affiliated with or endorsed by EA, the OpenBFME team or any rights 
 
 **Computer and accounts**
 
-- [ ] A Mac with Apple silicon (M1 or later) that runs a current version of Xcode, with about 80 GB free
-- [ ] [Xcode](https://apps.apple.com/app/xcode/id497799835), opened once so it installs its iOS components
+- [ ] A Mac with Apple silicon (M1 or later) that can run Xcode 26, with about 80 GB free
+- [ ] [Xcode](https://apps.apple.com/app/xcode/id497799835) **26 or later**, opened once so it installs its iOS components
 - [ ] An Apple Account, added in Xcode > Settings > Accounts. A free one is enough to test on your own
       device, but the app stops opening after 7 days until you install it again. The paid Apple Developer
       Program removes that limit
