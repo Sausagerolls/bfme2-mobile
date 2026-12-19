@@ -14,6 +14,7 @@ const ARC_R := 0.0250
 const SIDE_R := 0.0280
 const HERO_R := 0.0360
 const SPELL_R := 0.0330
+const STANCE := "CommandButtons.subMenu%d.trays.%d.rot.bttnFrame.Button"    # the choices beside a unit's stance button
 
 const GROUPS := 4
 const CAPTION := 0.21            # height of the words under a button, in button sizes
@@ -126,6 +127,21 @@ static func arrange(commands: Array, system: Array, view: Vector2, area: Rect2, 
 		p.at = Vector2(right - (i % free) * step, area.position.y + d * 0.62 + (i / free) * step)
 		if p.at.y <= lowest:
 			out.append(p)
+	return out
+
+
+## Adds the buttons that only the ring over a building has, such as its menus and what is in them. The way back comes first,
+## so that it is always in the corner.
+static func with_ring(commands: Array, shown: Dictionary, bubbles: Array, view: Vector2) -> Array:
+	var out := commands.duplicate()
+	for b in bubbles:
+		if shown.has(b.name) or int(b.state) == HIDDEN_STATE or not Rect2(Vector2.ZERO, view).has_point(b.rect.get_center()):
+			continue
+		var item := {"id": "ring." + str(b.name), "source": b.rect.get_center(), "radius": minf(b.rect.size.x, b.rect.size.y) * 0.5 / view.y}
+		if b.command == "POP_VISIBLE_COMMAND_RANGE":
+			out.push_front(item)
+		else:
+			out.append(item)
 	return out
 
 
@@ -256,6 +272,8 @@ func refresh() -> void:
 
 func _collect(h: Object, view: Vector2) -> void:
 	var commands: Array = []
+	var choices: Array = []
+	var shown := {}                  # the names of the commands that have a button
 	var side_bar := false
 	for b in h.get_command_buttons():
 		if int(b.state) == HIDDEN_STATE:
@@ -269,6 +287,12 @@ func _collect(h: Object, view: Vector2) -> void:
 		if not Rect2(Vector2.ZERO, view).grow(-r * view.y * 0.5).has_point(Vector2(w.x, w.y)):
 			continue
 		commands.append({"id": str(b.frame), "source": Vector2(w.x, w.y), "radius": r})
+		shown[b.name] = true
+		if b.command == "TOGGLE_STANCE":
+			for k in 3:
+				var c: Dictionary = h.find_button_window(STANCE % [b.position, k])
+				if c.found:
+					choices.append({"id": "stance%d" % k, "source": Vector2(c.x, c.y), "radius": ARC_R})
 	var unit := panel_unit(view)
 	var system: Array = []
 	for k in SYSTEM:
@@ -278,6 +302,7 @@ func _collect(h: Object, view: Vector2) -> void:
 		saved.clear()
 	var plain: Array = [{"id": "all", "text": "All"}, {"id": "home", "text": "Base"}, {"id": "help", "text": "?"}]
 	var bubbles: Array = h.get_hud6_state().get("radial", {}).get("buttons", []).filter(func(b): return Rect2(Vector2.ZERO, view).intersects(b.rect))   # a builder's are kept off the screen
+	commands = with_ring(commands + choices, shown, bubbles, view)
 	for n in range(1, GROUPS + 1):
 		if saved.has(str(n)):
 			plain.append({"id": str(n), "text": str(n)})

@@ -239,6 +239,10 @@ func _nodes() -> void:
 	OS.delay_msec(400)
 	for i in 5: await process_frame
 	check("then orders, where the enemy is by now", [hud.picked, rec.log.map(func(e): return [e[1], e[2]])], [[7], [[true, Vector2(310, 200)], [false, Vector2(310, 200)]]])
+	var ring: Array = [["Train", "UNIT_BUILD", 100], ["Upgrade", "PLAYER_UPGRADE", 200], ["Gone", "REVIVE", -80], ["Back", "POP_VISIBLE_COMMAND_RANGE", 300]].map(
+		func(b): return {"name": b[0], "command": b[1], "state": 1, "rect": Rect2(b[2], 50, 60, 60)})
+	var joined: Array = TouchDock.with_ring([{"id": "arc"}], {"Train": true}, ring, Vector2(1560, 720))
+	check("a building's menu joins the large buttons, once each, with the way back first", joined.map(func(i): return i.id), ["ring.Back", "arc", "ring.Upgrade"])
 	check("a large button gives way to one over a building", [TouchDock.covers(Vector2(100, 100), 90.0, Rect2(120, 60, 60, 60)), TouchDock.covers(Vector2(100, 100), 90.0, Rect2(220, 60, 60, 60))], [true, false])
 	print("%d checks, %d failed" % [checks, failed])
 	quit(1 if failed else 0)

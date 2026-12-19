@@ -100,6 +100,20 @@ func _run() -> void:
 	var large: Array = phone._touch.dock.items.filter(func(i): return i.has("source"))
 	note("no large button copies something off the screen", large.size() > 3 and large.all(func(i): return view.has_point(i.source)), large.size())
 	await shot("5a-building")
+	var large_ids := func() -> Array: return phone._touch.dock.items.filter(func(i): return i.has("source")).map(func(i): return i.id)
+	var press := func(id: String) -> void:
+		for i in phone._touch.dock.items:
+			if i.id == id:
+				send(0, i.at, true); await wait(0.08); send(0, i.at, false); await wait(1.5)
+				return
+	var first_ids: Array = large_ids.call()
+	await press.call("ring.Command_SelectUpgradesMenFortress")
+	var offers: Array = hud.get_hud6_state().radial.buttons
+	note("a fortress's upgrades are all large buttons", offers.size() > 3 and offers.all(func(b): return large_ids.call().has("ring." + b.name)), large_ids.call())
+	note("the ring over it stays on the screen", offers.all(func(b): return view.encloses(b.rect)), offers.map(func(b): return b.rect))
+	await shot("5a-upgrades")
+	await press.call("ring.Command_RadialBack")
+	note("the way back returns to the fortress's own buttons", large_ids.call() == first_ids, large_ids.call())
 	var now_at: Vector2 = Vector2.INF        # the unit has walked to where it was sent
 	for y in range(20, 60): for x in range(20, 62):
 		var p := size * Vector2(x, y) / 64.0
@@ -137,6 +151,19 @@ func _run() -> void:
 	note("two taps on a moving enemy select it", Array(hud.get_selection()) == [other], [other, hud.get_selection()])
 	await shot("5-enemy-unit")
 	game._world.debug_kill_object(other) if game._world.has_method("debug_kill_object") else null
+	now_at = phone._locate(one[0]) + Vector2(0, -8)
+	send(0, now_at, true); await wait(0.08); send(0, now_at, false); await wait(1.2)
+	spot = hud.pixel_to_world(size * Vector2(0.83, 0.40))
+	var troop: int = game._world.create_object("GondorFighterHorde", game._local_index, spot.x, spot.y, 0.0)
+	await wait(2.0)
+	var troop_at: Vector2 = phone._locate(troop) + Vector2(0, -8)
+	send(0, troop_at, true); await wait(0.08); send(0, troop_at, false); await wait(1.2)
+	await press.call("CommandButtons.0")
+	var stances: Array = large_ids.call().filter(func(i): return i.begins_with("stance"))
+	note("a unit's stances are large buttons", stances.size() == 3, [hud.get_selection(), stances])
+	await shot("5a-stances")
+	await press.call("stance2")
+	note("choosing a stance closes its menu", large_ids.call().size() > 3 and not large_ids.call().has("stance0"), large_ids.call())
 	now_at = phone._locate(one[0]) + Vector2(0, -8)
 	send(0, now_at, true); await wait(0.08); send(0, now_at, false); await wait(1.2)
 	var dock: Object = null

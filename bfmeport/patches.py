@@ -29,10 +29,19 @@ PATCHES = {
         "				return order != 0 && order != MSG_DO_MOVETO && order != MSG_SET_RALLY_POINT;\n",
     )],
     # The ring of buttons over a building takes its width from the screen's width and its height from the height, for a 4:3
-    # screen; on a wide one the buttons come out flat. Keep the width and make them round.
+    # screen; on a wide one the buttons come out flat. Keep the width and make them round. The ring also stays on the screen:
+    # a fortress's menus are so large that their top buttons, Back among them, were beyond its edge.
     "GameClient/ControlBarRadialMenu.cpp": [(
         "	m_h = (int)((float)displayH * kButtonHeightScale);\n",
         "	m_h = (int)((float)displayH * kButtonHeightScale);\n	m_h = m_h > m_w ? m_h : m_w;\n",
+    ), (
+        "	m_layout.updateCenter(cx, cy);\n	m_layout.update(displayW, displayH);\n",
+        "	m_layout.update(displayW, displayH);\n"
+        "	if (cx >= 0 && cy >= 0)\n	{\n"
+        "		const int mx = m_layout.radius() + m_layout.buttonW() / 2 + 2, my = m_layout.radius() + m_layout.buttonH() / 2 + 2;\n"
+        "		if (displayW > 2 * mx)\n			cx = cx < mx ? mx : cx > displayW - mx ? displayW - mx : cx;\n"
+        "		if (displayH > 2 * my)\n			cy = cy < my ? my : cy > displayH - my ? displayH - my : cy;\n	}\n"
+        "	m_layout.updateCenter(cx, cy);\n",
     )],
 }
 
