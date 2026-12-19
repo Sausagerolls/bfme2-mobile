@@ -32,6 +32,7 @@ final class Model: ObservableObject {
     private var activity: NSObjectProtocol?
     private var looking = false
     private var stopped = false
+    private var started = false
     private var destination: URL?
 
     init() {
@@ -64,7 +65,12 @@ final class Model: ObservableObject {
         let first = !FileManager.default.fileExists(atPath: workspace.appendingPathComponent("toolchain/godot").path)
         let found = await Checks.needs(for: goal, teams: teams, phones: phones, phone: phone, workspace: workspace, firstTime: first)
         looking = false
-        if asked == goal { needs = found } else { await look() }
+        if asked != goal { return await look() }
+        needs = found
+        if ready, !started, ProcessInfo.processInfo.environment["BFME_START"] != nil {     // for testing: press the button
+            started = true
+            start()
+        }
     }
 
     func chooseSource() {
@@ -100,6 +106,7 @@ final class Model: ObservableObject {
     }
 
     private func chooseDestination() -> URL? {
+        if let folder = ProcessInfo.processInfo.environment["BFME_DEST"] { return URL(fileURLWithPath: folder) }     // for testing
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
