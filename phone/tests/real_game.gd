@@ -112,6 +112,29 @@ func _run() -> void:
 	note("a fortress's upgrades are all large buttons", offers.size() > 3 and offers.all(func(b): return large_ids.call().has("ring." + b.name)), large_ids.call())
 	note("the ring over it stays on the screen", offers.all(func(b): return view.encloses(b.rect)), offers.map(func(b): return b.rect))
 	await shot("5a-upgrades")
+	# the copies must look exactly where the ring is drawn, in every frame of a camera move
+	var still_home: bool = hud.get_camera().position == home
+	var worst := 0.0; var path := 0.0; var last := Vector2.INF
+	send(0, size * Vector2(0.45, 0.62), true)
+	for f in 40:
+		var e := InputEventScreenDrag.new()
+		e.index = 0; e.relative = Vector2(5, 2) * (1 if f < 20 else -1)
+		e.position = size * Vector2(0.45, 0.62) + Vector2(5, 2) * (f + 1 if f < 20 else 39 - f)
+		get_viewport().push_input(e, true)
+		await RenderingServer.frame_post_draw
+		if f == 15: await shot("5a-moving")
+		for over in hud.get_hud6_state().radial.buttons:
+			for large_one in phone._touch.dock.items:
+				if large_one.id == "ring." + over.name:
+					worst = maxf(worst, large_one.source.distance_to(over.rect.get_center()))
+					if over.command == "POP_VISIBLE_COMMAND_RANGE":
+						if last != Vector2.INF: path += last.distance_to(large_one.source)
+						last = large_one.source
+	send(0, size * Vector2(0.45, 0.62), false)
+	await wait(1.0)
+	if still_home: home = hud.get_camera().position      # only this test moved it
+	note("the large copies follow the ring in every frame", path > 60.0 and worst < 1.0, {"moved": path, "furthest off": worst})
+	print("TOUCH ms per frame with a fortress menu open: ", snappedf(await pace(), 0.1))
 	await press.call("ring.Command_RadialBack")
 	note("the way back returns to the fortress's own buttons", large_ids.call() == first_ids, large_ids.call())
 	var now_at: Vector2 = Vector2.INF        # the unit has walked to where it was sent

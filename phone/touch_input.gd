@@ -125,13 +125,14 @@ func _dock_touch(event: InputEventScreenTouch) -> bool:
 	dock.press("")
 	dock.visible = true
 	# a short press that ends on the same button; a long one only showed its description
-	if dock.pick(event.position).get("id", "") != _dock_item.id:
+	var still: Dictionary = dock.pick(event.position)
+	if still.get("id", "") != _dock_item.id:
 		pass
 	elif _dock_item.has("text"):
 		dock.run(_dock_item.id, _dock_held)
 		return true
 	elif not _dock_held:
-		_perform({"kind": "tap", "at": _dock_item.source, "double": false})
+		_perform({"kind": "tap", "at": still.source, "double": false})
 	# leave the small button, or its description would stay open; a building to place then shows mid-screen
 	_perform({"kind": "hold", "at": get_viewport().get_visible_rect().size * Vector2(0.5, 0.42)})
 	return true

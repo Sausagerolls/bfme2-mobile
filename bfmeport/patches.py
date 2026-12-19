@@ -21,6 +21,12 @@ PATCHES = {
         (f"userDataFolderOfInstall(rotwkRoot, {DATA}", f"userDataFolderOfInstall(rotwkRoot, {PHONE_DATA}"),
         (f"userDataFolder({DATA}", f"userDataFolder({PHONE_DATA}"),
     ],
+    # The large buttons follow the ring and the stance choices every frame. Both functions only read what is drawn, which the
+    # game's logic thread does not touch, so they need not wait for it.
+    "GodotDevice/GodotInGameHud.cpp": [
+        ("	waitLogic(d.get());\n	return d->hud6 ? d->hud6->state() : Dictionary();\n", "	return d->hud6 ? d->hud6->state() : Dictionary();\n"),
+        ("::find_button_window(const String &path) const\n{\n	waitLogic(d.get());\n", "::find_button_window(const String &path) const\n{\n"),
+    ],
     # With something selected, a tap on one of your own units or buildings that would only walk there, or only move a rally
     # point, selects it instead. A PC has a second mouse button for that. Repairing, entering and so on still work.
     "GameClient/MessageStream/SelectionXlat.cpp": [(

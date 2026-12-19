@@ -71,6 +71,7 @@ var dpi := 0.0                   # 0: unknown
 var _views := {}
 var _pressed := ""
 var _due := 0.0
+var _ring: Array = []            # the names of the buttons over the building, as last shown
 var _shader := Shader.new()
 
 
@@ -250,6 +251,33 @@ func _process(delta: float) -> void:
 	if _due <= 0.0:
 		_due = REFRESH
 		refresh()
+	else:
+		_follow()
+
+
+## Between refreshes: the ring moves with its building and the stances slide out, so their large copies look where they are now.
+func _follow() -> void:
+	var moving := items.filter(func(i): return str(i.id).begins_with("ring.") or str(i.id).begins_with("stance"))
+	var h: Variant = hud_source.call() if hud_source.is_valid() and (not moving.is_empty() or not _ring.is_empty()) else null
+	if not is_instance_valid(h):
+		return
+	var view := get_viewport().get_visible_rect().size
+	var now := {}
+	for b in h.get_hud6_state().get("radial", {}).get("buttons", []):
+		now[str(b.name)] = b.rect.get_center()
+	if now.keys() != _ring:          # another menu
+		_due = REFRESH
+		refresh()
+		return
+	for i in moving:
+		if i.has("frame"):
+			var w: Dictionary = h.find_button_window(i.frame)
+			if w.found:
+				i.source = Vector2(w.x, w.y)
+		else:
+			i.source = now[str(i.id).trim_prefix("ring.")]
+		if _views.has(i.id):
+			_views[i.id].material.set_shader_parameter("source", i.source / view)
 
 
 func _playing(h: Object, view: Vector2) -> bool:
@@ -265,6 +293,7 @@ func refresh() -> void:
 	var view := get_viewport().get_visible_rect().size
 	items.clear()
 	snaps.clear()
+	_ring = []
 	if is_instance_valid(h) and _playing(h, view):
 		_collect(h, view)
 	_show(view)
@@ -292,7 +321,7 @@ func _collect(h: Object, view: Vector2) -> void:
 			for k in 3:
 				var c: Dictionary = h.find_button_window(STANCE % [b.position, k])
 				if c.found:
-					choices.append({"id": "stance%d" % k, "source": Vector2(c.x, c.y), "radius": ARC_R})
+					choices.append({"id": "stance%d" % k, "frame": STANCE % [b.position, k], "source": Vector2(c.x, c.y), "radius": ARC_R})
 	var unit := panel_unit(view)
 	var system: Array = []
 	for k in SYSTEM:
@@ -301,7 +330,9 @@ func _collect(h: Object, view: Vector2) -> void:
 		_battle = h.get_instance_id()
 		saved.clear()
 	var plain: Array = [{"id": "all", "text": "All"}, {"id": "home", "text": "Base"}, {"id": "help", "text": "?"}]
-	var bubbles: Array = h.get_hud6_state().get("radial", {}).get("buttons", []).filter(func(b): return Rect2(Vector2.ZERO, view).intersects(b.rect))   # a builder's are kept off the screen
+	var ring: Array = h.get_hud6_state().get("radial", {}).get("buttons", [])
+	_ring = ring.map(func(b): return str(b.name))
+	var bubbles: Array = ring.filter(func(b): return Rect2(Vector2.ZERO, view).intersects(b.rect))   # a builder's are kept off the screen
 	commands = with_ring(commands + choices, shown, bubbles, view)
 	for n in range(1, GROUPS + 1):
 		if saved.has(str(n)):
