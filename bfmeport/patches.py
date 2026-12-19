@@ -9,6 +9,60 @@ from .tools import OPENBFME, write_lf
 DATA = "toNative(OS::get_singleton()->get_data_dir())"
 PHONE_DATA = 'toNative(OS::get_singleton()->has_feature("ios") ? OS::get_singleton()->get_user_data_dir() : OS::get_singleton()->get_data_dir())'
 
+IOS_SOUND = """#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+#include <CoreFoundation/CoreFoundation.h>
+#include <dispatch/dispatch.h>
+#include <objc/message.h>
+#include <objc/runtime.h>
+namespace
+{
+bool g_leftApp = false;
+
+void restartSound(void *)
+{
+	Class cls = objc_getClass("AVAudioSession");
+	if (!cls) return;
+	id session = ((id(*)(Class, SEL))objc_msgSend)(cls, sel_registerName("sharedInstance"));
+	((BOOL(*)(id, SEL, BOOL, void *))objc_msgSend)(session, sel_registerName("setActive:error:"), YES, nullptr);
+	for (int type : { 1, 0 }) // AVAudioSessionInterruptionTypeBegan, then Ended: Godot stops the sound and starts it
+	{
+		CFNumberRef number = CFNumberCreate(nullptr, kCFNumberIntType, &type);
+		const void *keys[] = { CFSTR("AVAudioSessionInterruptionTypeKey") }, *values[] = { number };
+		CFDictionaryRef info = CFDictionaryCreate(nullptr, keys, values, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+		CFNotificationCenterPostNotification(CFNotificationCenterGetLocalCenter(), CFSTR("AVAudioSessionInterruptionNotification"), (const void *)session, info, true);
+		CFRelease(info);
+		CFRelease(number);
+	}
+}
+
+void appChanged(CFNotificationCenterRef, void *active, CFNotificationName, const void *, CFDictionaryRef)
+{
+	if (!active)
+		g_leftApp = true;
+	else if (g_leftApp)
+	{
+		g_leftApp = false;
+		dispatch_after_f(dispatch_time(DISPATCH_TIME_NOW, 400 * NSEC_PER_MSEC), dispatch_get_main_queue(), nullptr, restartSound);
+	}
+}
+
+struct WatchApp
+{
+	WatchApp()
+	{
+		CFNotificationCenterRef c = CFNotificationCenterGetLocalCenter();
+		CFNotificationCenterAddObserver(c, &g_leftApp, [](CFNotificationCenterRef n, void *, CFNotificationName m, const void *o, CFDictionaryRef i) { appChanged(n, nullptr, m, o, i); },
+		                                CFSTR("UIApplicationWillResignActiveNotification"), nullptr, CFNotificationSuspensionBehaviorDeliverImmediately);
+		CFNotificationCenterAddObserver(c, this, appChanged, CFSTR("UIApplicationDidBecomeActiveNotification"), nullptr, CFNotificationSuspensionBehaviorDeliverImmediately);
+	}
+} g_watchApp;
+} // namespace
+#endif
+"""
+
 # The converter packs each video once, for both games, outside the game folders (BFME_VIDEOS).
 PATCHES = {
     "GameClient/VideoPlayer.cpp": [
@@ -27,6 +81,9 @@ PATCHES = {
         ("	waitLogic(d.get());\n	return d->hud6 ? d->hud6->state() : Dictionary();\n", "	return d->hud6 ? d->hud6->state() : Dictionary();\n"),
         ("::find_button_window(const String &path) const\n{\n	waitLogic(d.get());\n", "::find_button_window(const String &path) const\n{\n"),
     ],
+    # After a phone call or another app, Godot starts the sound again before iOS allows it, and does not try again. Godot does
+    # listen for the end of an interruption: once the app is active, tell it of one.
+    "GodotDevice/GodotGameAudio.cpp": [("#include <cstring>\n", "#include <cstring>\n" + IOS_SOUND)],
     # With something selected, a tap on one of your own units or buildings that would only walk there, or only move a rally
     # point, selects it instead. A PC has a second mouse button for that. Repairing, entering and so on still work.
     "GameClient/MessageStream/SelectionXlat.cpp": [(
@@ -72,6 +129,9 @@ function(bfmeport_swap)
       message(FATAL_ERROR "OpenBFME changed: ${name} is not in its build")
     endif()
   endforeach()
+  if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    target_link_libraries(openbfme PRIVATE "-framework CoreFoundation" objc)
+  endif()
 endfunction()
 cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL bfmeport_swap)
 """

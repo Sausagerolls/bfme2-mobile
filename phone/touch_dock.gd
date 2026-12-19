@@ -49,10 +49,16 @@ Touch anywhere to close"
 const SHADER := "shader_type canvas_item;
 uniform sampler2D screen : hint_screen_texture, repeat_disable, filter_linear;
 uniform vec2 source; uniform vec2 radius; uniform float pressed; uniform float plain;
+uniform sampler2D art : source_color, filter_linear; uniform vec4 region; uniform float own_art; uniform float state;
 void fragment() {
 	vec2 p = UV * 2.0 - 1.0;
 	float d = length(p), e = fwidth(d);
-	vec3 c = textureLod(screen, source + p * radius, 0.0).rgb * (1.0 - 0.35 * pressed);
+	vec3 c = textureLod(screen, source + p * radius, 0.0).rgb;
+	if (own_art > 0.5) {
+		c = textureLod(art, region.xy + region.zw * UV, 0.0).rgb;
+		if (state > 1.5 && abs(state - 5.0) > 0.5) c = mix(c, vec3(dot(c, vec3(0.299, 0.587, 0.114))), state > 2.5 ? 0.0 : 1.0) * 0.56;
+	}
+	c *= 1.0 - 0.35 * pressed;
 	c = mix(c, mix(vec3(0.13, 0.11, 0.08), vec3(0.30, 0.25, 0.16), pressed), plain);
 	vec3 rim = mix(vec3(0.10, 0.08, 0.05), vec3(0.78, 0.66, 0.42), smoothstep(0.93, 0.96, d));
 	COLOR = vec4(mix(c, rim, smoothstep(0.90, 0.93, d)), 1.0 - smoothstep(1.0 - e, 1.0, d));
@@ -71,6 +77,7 @@ var dpi := 0.0                   # 0: unknown
 var _views := {}
 var _pressed := ""
 var _due := 0.0
+var _away := false               # the ring is off the screen, with its building
 var _ring: Array = []            # the names of the buttons over the building, as last shown
 var _shader := Shader.new()
 
@@ -133,12 +140,17 @@ static func arrange(commands: Array, system: Array, view: Vector2, area: Rect2, 
 
 ## Adds the buttons that only the ring over a building has, such as its menus and what is in them. The way back comes first,
 ## so that it is always in the corner.
-static func with_ring(commands: Array, shown: Dictionary, bubbles: Array, view: Vector2) -> Array:
+static func with_ring(commands: Array, shown: Dictionary, bubbles: Array, view: Vector2, pictures := Callable()) -> Array:
 	var out := commands.duplicate()
 	for b in bubbles:
-		if shown.has(b.name) or int(b.state) == HIDDEN_STATE or not Rect2(Vector2.ZERO, view).has_point(b.rect.get_center()):
+		if shown.has(b.name) or int(b.state) == HIDDEN_STATE or (not pictures.is_valid() and not Rect2(Vector2.ZERO, view).has_point(b.rect.get_center())):
 			continue
 		var item := {"id": "ring." + str(b.name), "source": b.rect.get_center(), "radius": minf(b.rect.size.x, b.rect.size.y) * 0.5 / view.y}
+		if pictures.is_valid():
+			var picture: Dictionary = pictures.call(b.image)
+			if not picture.found:
+				continue
+			item.merge({"art": picture.texture, "region": picture.region, "state": int(b.state), "press": str(b.name)})
 		if b.command == "POP_VISIBLE_COMMAND_RANGE":
 			out.push_front(item)
 		else:
@@ -257,15 +269,17 @@ func _process(delta: float) -> void:
 
 ## Between refreshes: the ring moves with its building and the stances slide out, so their large copies look where they are now.
 func _follow() -> void:
-	var moving := items.filter(func(i): return str(i.id).begins_with("ring.") or str(i.id).begins_with("stance"))
+	var moving := items.filter(func(i): return (str(i.id).begins_with("ring.") and not i.has("art")) or str(i.id).begins_with("stance"))
 	var h: Variant = hud_source.call() if hud_source.is_valid() and (not moving.is_empty() or not _ring.is_empty()) else null
 	if not is_instance_valid(h):
 		return
 	var view := get_viewport().get_visible_rect().size
 	var now := {}
+	var away := false
 	for b in h.get_hud6_state().get("radial", {}).get("buttons", []):
 		now[str(b.name)] = b.rect.get_center()
-	if now.keys() != _ring:          # another menu
+		away = not Rect2(Vector2.ZERO, view).has_point(b.rect.get_center())
+	if now.keys() != _ring or away != _away:          # another menu, or the building left the screen or came back
 		_due = REFRESH
 		refresh()
 		return
@@ -310,11 +324,11 @@ func _collect(h: Object, view: Vector2) -> void:
 		var w: Dictionary = h.find_button_window(b.frame)
 		if not w.found:
 			continue
-		side_bar = side_bar or not b.in_palantir
 		var r := ARC_R if b.in_palantir else SIDE_R
 		# with a building selected the side bar waits beyond the screen's edge; its buttons are then the ones over the building
 		if not Rect2(Vector2.ZERO, view).grow(-r * view.y * 0.5).has_point(Vector2(w.x, w.y)):
 			continue
+		side_bar = side_bar or not b.in_palantir
 		commands.append({"id": str(b.frame), "source": Vector2(w.x, w.y), "radius": r})
 		shown[b.name] = true
 		if b.command == "TOGGLE_STANCE":
@@ -332,12 +346,15 @@ func _collect(h: Object, view: Vector2) -> void:
 	var plain: Array = [{"id": "all", "text": "All"}, {"id": "home", "text": "Base"}, {"id": "help", "text": "?"}]
 	var ring: Array = h.get_hud6_state().get("radial", {}).get("buttons", [])
 	_ring = ring.map(func(b): return str(b.name))
+	_away = not ring.is_empty() and not Rect2(Vector2.ZERO, view).has_point(ring[-1].rect.get_center())
 	var bubbles: Array = ring.filter(func(b): return Rect2(Vector2.ZERO, view).intersects(b.rect))   # a builder's are kept off the screen
 	commands = with_ring(commands + choices, shown, bubbles, view)
+	if _away and not side_bar:       # nothing to copy from: draw the buttons from the game's pictures, so that they stay
+		commands = with_ring(commands, shown, ring, view, h.get_mapped_image)
 	for n in range(1, GROUPS + 1):
 		if saved.has(str(n)):
 			plain.append({"id": str(n), "text": str(n)})
-	if bubbles.is_empty() and free_group() != "" and not h.get_selection().is_empty():   # units; a building has bubbles
+	if bubbles.is_empty() and not (_away and not side_bar) and free_group() != "" and not h.get_selection().is_empty():   # units; a building has bubbles
 		plain.append({"id": "save", "text": "+"})
 	var powers := _powers(h, view)
 	var to_view := get_viewport().get_screen_transform().affine_inverse()
@@ -349,7 +366,7 @@ func _collect(h: Object, view: Vector2) -> void:
 	items = arrange(commands, system + plain, view, area, size, side_bar, powers)
 	# the buttons over a building come first: step aside where they would be covered
 	items = items.filter(func(i): return commands.any(func(c): return c.id == i.id) or not bubbles.any(func(b): return covers(i.at, size, b.rect)))
-	for c in commands + system + powers:
+	for c in (commands + system + powers).filter(func(i): return not i.has("art")):
 		snaps.append({"at": c.source, "r": c.radius * view.y})
 	for b in bubbles:
 		snaps.append({"at": b.rect.get_center(), "r": minf(b.rect.size.x, b.rect.size.y) * 0.5})
@@ -424,6 +441,12 @@ func _show(view: Vector2) -> void:
 		else:
 			v.material.set_shader_parameter("source", i.source / view)
 			v.material.set_shader_parameter("radius", panel_unit(view) * i.radius / view)
+		v.material.set_shader_parameter("own_art", 1.0 if i.has("art") else 0.0)
+		if i.has("art"):
+			var whole: Vector2 = i.art.get_size()
+			v.material.set_shader_parameter("art", i.art)
+			v.material.set_shader_parameter("region", Vector4(i.region.position.x / whole.x, i.region.position.y / whole.y, i.region.size.x / whole.x, i.region.size.y / whole.y))
+			v.material.set_shader_parameter("state", float(i.state))
 		v.material.set_shader_parameter("pressed", 1.0 if i.id == _pressed else 0.0)
 	for k in _views.keys():
 		if not seen.has(k):

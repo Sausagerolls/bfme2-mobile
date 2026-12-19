@@ -3,6 +3,7 @@ extends Node
 
 const TouchInput := preload("touch_input.gd")
 const TouchDock := preload("touch_dock.gd")
+const LeftOff := preload("left_off.gd")
 const BOX_BUTTON_MM := 8.0
 const ANDROID_FOLDER := "/storage/emulated/0/Android/data/org.bfmeport.phone/files/game"
 
@@ -34,6 +35,7 @@ static func _use(folder: String) -> void:
 
 
 var _touch: Node = null
+var _left_off: Node = null
 
 
 func _enter_tree() -> void:
@@ -79,6 +81,8 @@ func _enter_tree() -> void:
 		add_child(touch.dock)
 		get_tree().node_added.connect(_watch_boxes)
 	if on_phone:
+		_left_off = LeftOff.new()
+		add_child(_left_off)
 		_no_crash_notice.call_deferred()
 
 
@@ -87,6 +91,14 @@ func _no_crash_notice() -> void:
 	var release := get_node_or_null("/root/Release")
 	if release != null:
 		release.previous_crash_log = ""
+
+
+## iOS has no way to end an app, so Godot goes on running after Exit Game, with nothing on the screen.
+func _process(_delta: float) -> void:
+	if OS.has_feature("ios"):
+		var asked: Variant = get_tree().current_scene.get("shell_requests") if get_tree().current_scene != null else null
+		if asked is Array and not asked.is_empty() and asked[-1][0] == "ExitGame":
+			OS.kill(OS.get_process_id())
 
 
 func _watch_boxes(node: Node) -> void:
@@ -119,8 +131,15 @@ func _find_menu() -> Object:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST and _touch != null:
 		_touch.back()
-	elif what == NOTIFICATION_APPLICATION_PAUSED and _find_hud() != null and _find_menu() == null and _touch != null:
-		_touch.back()                         # a call or another app: the battle waits at the pause menu
+	elif what == NOTIFICATION_APPLICATION_PAUSED and _left_off != null:
+		_left_off.keep()
+		if _find_hud() != null and _find_menu() == null and _touch != null:
+			_touch.back()                         # a call or another app: the battle waits at the pause menu
+
+
+	elif what == NOTIFICATION_APPLICATION_RESUMED:
+		await get_tree().create_timer(3.0).timeout
+		print("PHONE back in the app; sound last mixed %d ms ago, master muted %s" % [AudioServer.get_time_since_last_mix() * 1000.0, AudioServer.is_bus_mute(0)])
 
 
 ## Start on OpenBFME's low graphics preset: smaller textures, fewer effects. The player can change it in Options.

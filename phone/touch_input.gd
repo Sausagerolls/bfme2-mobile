@@ -128,6 +128,11 @@ func _dock_touch(event: InputEventScreenTouch) -> bool:
 	var still: Dictionary = dock.pick(event.position)
 	if still.get("id", "") != _dock_item.id:
 		pass
+	elif still.has("art"):                     # its small button is off the screen
+		var h := _hud()
+		if h != null:
+			h.press_command_button(still.press)
+		return true
 	elif _dock_item.has("text"):
 		dock.run(_dock_item.id, _dock_held)
 		return true
@@ -281,7 +286,7 @@ func _process(delta: float) -> void:
 	gestures.tick(_clock.call())
 	if _dock_finger != -1 and not _dock_held and _clock.call() - _dock_time >= Gestures.HOLD_TIME:
 		_dock_held = true
-		if not _dock_item.has("text"):
+		if not _dock_item.has("text") and not _dock_item.has("art"):
 			dock.visible = false              # the description opens underneath
 			_move(_dock_item.source)              # the game shows the description of what the pointer rests on
 	for a in gestures.take():

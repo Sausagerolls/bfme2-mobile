@@ -43,6 +43,12 @@ and saved games stay. The `.ipa` leaves the cutscenes in a separate folder, beca
 
 What it makes contains your game files, so do not share it. The rest of this page is for doing the same by hand.
 
+## Leaving the app during a battle
+
+Phones close apps in the background to get memory back. The battle is therefore saved when you leave the app, and if the phone
+has closed it, the next start goes straight back to that battle at the pause menu. This is for games on your own, not for
+games with other people. If the app closes while loading it, the next start shows the main menu, with the battle among your saved games.
+
 ## iOS: what you need
 
 **Computer and accounts**
