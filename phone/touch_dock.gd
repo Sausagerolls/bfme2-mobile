@@ -15,6 +15,8 @@ const SIDE_R := 0.0280
 const HERO_R := 0.0360
 
 const GROUPS := 4
+const CAPTION := 0.21            # height of the words under a button, in button sizes
+const CAPTIONS := {"menu": "Menu", "powers": "Powers", "objectives": "Goals", "all": "My army", "home": "Go home", "help": "Help", "save": "New group"}
 const DIK := {"ctrl": 0x1D, "alt": 0x38, "1": 0x02, "2": 0x03, "3": 0x04, "4": 0x05, "all": 0x10, "home": 0x23}
 const HELP := "One finger
     Tap: select, or give an order
@@ -27,9 +29,13 @@ Two fingers
     Twist: turn the camera
     Tap: cancel, or deselect
 
-1 2 3 4
-    Hold: save the selected units as a group
-    Tap: select that group. Tap twice: go to it
+Groups
+    +: save the selected units as a group
+    Its number: select them. Tap twice: go to them
+    Hold the number: save other units there
+
+Powers
+    Tap one to read about it, again to take it
 
 Placing a building
     Tap where it goes, or hold and drag to turn it
@@ -96,18 +102,23 @@ static func arrange(commands: Array, system: Array, view: Vector2, area: Rect2, 
 		var c: Dictionary = commands[i].duplicate()
 		c.at = Vector2(right - (i % columns) * step, area.end.y - d * 0.62 - (i / columns) * step)
 		out.append(c)
+	var row := step + d * CAPTION * 1.25        # the words need room
 	var across := 0
 	var down := 0
 	for i in system.size():
 		var s: Dictionary = system[i].duplicate()
-		if str(s.id).is_valid_int():               # the groups, two by two, between the top row and the minimap
-			s.at = Vector2(area.position.x + d * 0.62 + (down % 2) * step, area.position.y + d * 0.62 + (1 + down / 2) * step)
+		if s.id == "save" or str(s.id).is_valid_int():   # the groups, two by two, between the top row and the minimap
+			s.at = Vector2(area.position.x + d * 0.62 + (down % 2) * step, area.position.y + d * 0.62 + (1 + down / 2) * row)
 			down += 1
 		else:
 			s.at = Vector2(area.position.x + d * 0.62 + across * step, area.position.y + d * 0.62)
 			across += 1
 		out.append(s)
 	return out
+
+
+static func covers(at: Vector2, d: float, bubble: Rect2) -> bool:
+	return at.distance_to(bubble.get_center()) < (d + minf(bubble.size.x, bubble.size.y)) * 0.5
 
 
 ## The dock button under a finger, or {}.
@@ -141,15 +152,28 @@ func run(id: String, held: bool) -> void:
 	var again: bool = id == _last_run and Time.get_ticks_msec() / 1000.0 - _last_run_time < 0.5
 	_last_run = id
 	_last_run_time = Time.get_ticks_msec() / 1000.0
+	if id == "save":
+		id = free_group()
+		held = true
+	if id == "":
+		return
 	if not id.is_valid_int():
 		_key(h, id, "")
-	elif held or (not saved.has(id) and not h.get_selection().is_empty()):
+	elif held:
 		if not h.get_selection().is_empty():
 			_key(h, id, "ctrl")
 			saved[id] = true
 	elif saved.has(id):
 		_key(h, id, "alt" if again else "")
 	_due = 0.0
+
+
+## The lowest group number not in use, or "".
+func free_group() -> String:
+	for n in range(1, GROUPS + 1):
+		if not saved.has(str(n)):
+			return str(n)
+	return ""
 
 
 func _key(h: Object, key: String, with: String) -> void:
@@ -228,7 +252,11 @@ func _collect(h: Object, view: Vector2) -> void:
 		if not w.found:
 			continue
 		side_bar = side_bar or not b.in_palantir
-		commands.append({"id": str(b.frame), "source": Vector2(w.x, w.y), "radius": ARC_R if b.in_palantir else SIDE_R})
+		var r := ARC_R if b.in_palantir else SIDE_R
+		# with a building selected the side bar waits beyond the screen's edge; its buttons are then the ones over the building
+		if not Rect2(Vector2.ZERO, view).grow(-r * view.y * 0.5).has_point(Vector2(w.x, w.y)):
+			continue
+		commands.append({"id": str(b.frame), "source": Vector2(w.x, w.y), "radius": r})
 	var unit := panel_unit(view)
 	var system: Array = []
 	for k in SYSTEM:
@@ -237,8 +265,12 @@ func _collect(h: Object, view: Vector2) -> void:
 		_battle = h.get_instance_id()
 		saved.clear()
 	var plain: Array = [{"id": "all", "text": "All"}, {"id": "home", "text": "Base"}, {"id": "help", "text": "?"}]
+	var bubbles: Array = h.get_hud6_state().get("radial", {}).get("buttons", []).filter(func(b): return Rect2(Vector2.ZERO, view).intersects(b.rect))   # a builder's are kept off the screen
 	for n in range(1, GROUPS + 1):
-		plain.append({"id": str(n), "text": str(n), "dim": not saved.has(str(n))})
+		if saved.has(str(n)):
+			plain.append({"id": str(n), "text": str(n)})
+	if bubbles.is_empty() and free_group() != "" and not h.get_selection().is_empty():   # units; a building has bubbles
+		plain.append({"id": "save", "text": "+"})
 	var to_view := get_viewport().get_screen_transform().affine_inverse()
 	var safe := to_view * Rect2(DisplayServer.get_display_safe_area()) if OS.has_feature("mobile") else Rect2(Vector2.ZERO, view)
 	var area := safe.intersection(Rect2(Vector2.ZERO, view))
@@ -246,9 +278,11 @@ func _collect(h: Object, view: Vector2) -> void:
 		area = Rect2(Vector2.ZERO, view)     # no sensible answer from the device
 	size = button_size(view, dpi, get_viewport().get_screen_transform().get_scale().y)
 	items = arrange(commands, system + plain, view, area, size, side_bar)
+	# the buttons over a building come first: step aside where they would be covered
+	items = items.filter(func(i): return commands.any(func(c): return c.id == i.id) or not bubbles.any(func(b): return covers(i.at, size, b.rect)))
 	for c in commands + system:
 		snaps.append({"at": c.source, "r": c.radius * view.y})
-	for b in h.get_hud6_state().get("radial", {}).get("buttons", []):
+	for b in bubbles:
 		snaps.append({"at": b.rect.get_center(), "r": minf(b.rect.size.x, b.rect.size.y) * 0.5})
 	for n in range(1, 9):
 		var w: Dictionary = h.find_button_window("HeroSelectUI.Hero%d" % n)
@@ -274,15 +308,29 @@ func _show(view: Vector2) -> void:
 				word.add_theme_color_override("font_color", Color(0.93, 0.86, 0.70))
 				word.mouse_filter = Control.MOUSE_FILTER_IGNORE
 				r.add_child(word)
+			if i.id in CAPTIONS or i.id.is_valid_int():
+				var caption := Label.new()
+				caption.name = "Caption"
+				caption.text = CAPTIONS.get(i.id, "Group %s" % i.id)
+				caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				caption.add_theme_color_override("font_color", Color(0.96, 0.91, 0.78))
+				caption.add_theme_color_override("font_outline_color", Color.BLACK)
+				r.add_child(caption)
 			add_child(r)
 			_views[i.id] = r
 		var v: ColorRect = _views[i.id]
 		v.position = i.at - Vector2(size, size) * 0.5
 		v.size = Vector2(size, size)
+		var under: Label = v.get_node_or_null("Caption")
+		if under != null:
+			under.add_theme_font_size_override("font_size", int(size * CAPTION))
+			under.add_theme_constant_override("outline_size", int(size * 0.06))
+			under.position = Vector2(-size * 0.25, size * 0.97)
+			under.size = Vector2(size * 1.5, size * CAPTION * 1.3)
 		v.material.set_shader_parameter("plain", 1.0 if i.has("text") else 0.0)
 		if i.has("text"):
 			v.get_child(0).add_theme_font_size_override("font_size", int(size * (0.5 if i.text.length() == 1 else 0.32)))
-			v.modulate.a = 0.55 if i.get("dim", false) else 1.0
 		else:
 			v.material.set_shader_parameter("source", i.source / view)
 			v.material.set_shader_parameter("radius", panel_unit(view) * i.radius / view)

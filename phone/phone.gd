@@ -45,6 +45,7 @@ func _enter_tree() -> void:
 		var touch := TouchInput.new()
 		touch.hud_source = _find_hud
 		touch.menu_source = _find_menu
+		touch.store_source = _find_powers
 		touch.dock = TouchDock.new()
 		touch.dock.hud_source = _find_hud
 		_touch = touch
@@ -112,6 +113,29 @@ func _find_hud() -> Object:
 	if scene == null or not "_hud" in scene:
 		return null
 	return scene.get("_hud")
+
+
+## The powers on offer while the powers screen is open: {id, at, rect (window), active: can be taken now}
+func _find_powers() -> Array:
+	var hud: Object = _find_hud()
+	var out := []
+	if hud == null or _find_menu() != null:
+		return out
+	var store: Dictionary = hud.get_spellbook_state().get("store", {})
+	if not store.get("open", false):
+		return out
+	var shell: Object = get_tree().current_scene._shell
+	for level in range(1, 9):                 # it lies over the battle's own panel, at the next free level
+		for b in shell.list_buttons(level):
+			var at := str(b.path).find("SpellStore.Buttons.Spell")
+			if at < 0 or not b.seen or not b.hittable:
+				continue
+			var n := str(b.path).substr(at + 24).to_int()
+			var from: Vector2 = shell.stage_to_window(b.bounds.position)
+			var states: Array = store.get("states", [])
+			out.append({"id": str(n), "at": shell.stage_to_window(Vector2(b.x, b.y)), "rect": Rect2(from, shell.stage_to_window(b.bounds.end) - from),
+					"active": n >= 1 and n <= states.size() and states[n - 1] == "_active"})
+	return out
 
 
 func _explain(folder: String) -> void:

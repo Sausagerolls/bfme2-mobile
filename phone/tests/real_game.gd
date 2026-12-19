@@ -86,6 +86,26 @@ func _run() -> void:
 	send(0, goal, true); await wait(0.08); send(0, goal, false); await wait(5.0)
 	note("tapping the ground keeps the unit selected", one.size() == 1 and Array(hud.get_selection()) == one, hud.get_selection())
 	await shot("5-after-order")
+	var fort := Vector2.INF                  # another thing of ours, away from the buttons
+	for y in range(8, 16): for x in range(6, 17):
+		var p := size * Vector2(x, y) / 20.0
+		var r: Dictionary = hud.pick_probe(p, 0)
+		if fort == Vector2.INF and r.picked != 0 and not one.has(r.picked) and r.picked == hud.pick_probe(p + Vector2(0, 15), 0).picked and hud.trackpad_pan(Vector2.ZERO, p): fort = p
+	var other: int = hud.pick_probe(fort, 0).picked
+	send(0, fort, true); await wait(0.08); send(0, fort, false); await wait(1.2)
+	note("with a unit selected, tapping a building selects it", Array(hud.get_selection()) == [other], [other, hud.get_selection()])
+	var ring: Dictionary = hud.get_hud6_state().radial
+	note("the buttons over a building are round", ring.count > 0 and ring.size.x == ring.size.y, ring.size)
+	var view := Rect2(Vector2.ZERO, size)
+	var large: Array = phone._touch.dock.items.filter(func(i): return i.has("source"))
+	note("no large button copies something off the screen", large.size() > 3 and large.all(func(i): return view.has_point(i.source)), large.size())
+	await shot("5a-building")
+	var now_at: Vector2 = Vector2.INF        # the unit has walked to where it was sent
+	for y in range(20, 60): for x in range(20, 62):
+		var p := size * Vector2(x, y) / 64.0
+		if now_at == Vector2.INF and one.has(hud.pick_probe(p, 0).picked) and hud.trackpad_pan(Vector2.ZERO, p): now_at = p
+	send(0, now_at, true); await wait(0.08); send(0, now_at, false); await wait(1.2)
+	note("with a building selected, tapping a unit selects it", Array(hud.get_selection()) == one, [one, now_at, hud.get_selection()])
 	var dock: Object = null
 	for c in phone.get_children():
 		if c is CanvasLayer and "items" in c: dock = c

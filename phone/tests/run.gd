@@ -209,6 +209,16 @@ func _nodes() -> void:
 	rec.log.clear(); _send(0, Vector2(670, 300), true); _send(0, Vector2(670, 300), false); _send(0, Vector2(700, 300), true); _send(0, Vector2(700, 300), false)
 	for i in 8: await process_frame
 	check("a near miss hits the small control, a far one does not", rec.log.filter(func(e): return e[1]).map(func(e): return e[2]), [Vector2(640, 300), Vector2(700, 300)])
+	var powers := [{"id": "1", "at": Vector2(500, 200), "rect": Rect2(480, 180, 40, 40), "active": true},
+			{"id": "2", "at": Vector2(600, 200), "rect": Rect2(580, 180, 40, 40), "active": true}, {"id": "3", "at": Vector2(700, 200), "rect": Rect2(680, 180, 40, 40), "active": false}]
+	t.store_source = func() -> Array: return powers
+	var bought := []
+	for at: Vector2 in [Vector2(505, 205), Vector2(600, 200), Vector2(505, 205), Vector2(505, 205), Vector2(505, 205), Vector2(700, 200), Vector2(700, 200)]:
+		rec.log.clear(); _send(0, at, true); _send(0, at, false)
+		for i in 5: await process_frame
+		bought.append(rec.log.filter(func(e): return e[1]).map(func(e): return e[2]))
+	check("a power is taken only by a second tap, and only when it can be", bought, [[], [], [], [Vector2(500, 200)], [], [], []])
+	check("a large button gives way to one over a building", [TouchDock.covers(Vector2(100, 100), 90.0, Rect2(120, 60, 60, 60)), TouchDock.covers(Vector2(100, 100), 90.0, Rect2(220, 60, 60, 60))], [true, false])
 	print("%d checks, %d failed" % [checks, failed])
 	quit(1 if failed else 0)
 

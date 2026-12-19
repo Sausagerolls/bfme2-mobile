@@ -19,6 +19,11 @@ var _scrolled := 0.0
 var _typing := false
 var _field := Rect2()            # the text field being typed in, on the canvas
 var _keyboard_up := false
+var store_source := Callable()  # returns the powers screen's powers, {id, at, rect, active}, or nothing when it is closed
+var _power := {}               # the power under the finger
+var _power_finger := -1
+var _power_read := ""          # the power whose description is up; a second tap takes it
+var _hint: CanvasLayer = null
 var _hinted := false           # the pinch hint was shown since the app started
 var dock: CanvasLayer = null   # the enlarged buttons, if any
 var _dock_finger := -1
@@ -62,7 +67,7 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		if event.canceled:
 			_let_go()
-		elif not _dock_touch(event):
+		elif not _dock_touch(event) and not _power_touch(event):
 			var shell := _menu()
 			var under := "none" if shell != null else ""
 			if event.pressed and gestures.mode == Gestures.Mode.IDLE:
@@ -80,7 +85,7 @@ func _input(event: InputEvent) -> void:
 			if not event.pressed:
 				_shift.erase(event.index)
 	elif event is InputEventScreenDrag:
-		if event.index != _dock_finger:
+		if event.index != _dock_finger and event.index != _power_finger:
 			gestures.drag(event.index, event.position + _shift.get(event.index, Vector2.ZERO), _clock.call())
 	else:
 		return
@@ -129,7 +134,41 @@ func _dock_touch(event: InputEventScreenTouch) -> bool:
 	return true
 
 
+## The powers screen: a PC shows a description while the mouse rests on a power and takes it with a click. Here the first
+## tap shows the description and the second takes the power. Returns true when the finger belongs to a power.
+func _power_touch(event: InputEventScreenTouch) -> bool:
+	if event.pressed:
+		if _power_finger != -1 or gestures.mode != Gestures.Mode.IDLE or not store_source.is_valid():
+			return false
+		_power = {}
+		for p in store_source.call():
+			if p.rect.grow(1.5 * menu.mm).has_point(event.position) and (_power.is_empty() or event.position.distance_to(p.at) < event.position.distance_to(_power.at)):
+				_power = p
+		if _power.is_empty():
+			_power_read = ""
+			return false
+		_power_finger = event.index
+		_move(_power.at)                      # the game shows the description of what the pointer rests on
+		return true
+	if event.index != _power_finger:
+		return false
+	_power_finger = -1
+	if not _power.rect.grow(3.0 * menu.mm).has_point(event.position):
+		_power_read = ""
+	elif _power.id != _power_read:
+		_power_read = _power.id
+		if _power.active:
+			_show_hint("Tap it again to take this power")
+	elif _power.active:
+		_power_read = ""
+		_perform({"kind": "tap", "at": _power.at, "double": false})
+		_show_hint("Accept keeps it, Reset gives the points back")
+	return true
+
+
 func _let_go() -> void:
+	_power_finger = -1
+	_power_read = ""
 	gestures.reset()
 	_shift.clear()
 	if _dock_finger != -1:
@@ -157,7 +196,10 @@ func back() -> void:
 
 ## A line of text at the top of the screen for a few seconds. It takes no touches.
 func _show_hint(text: String) -> void:
+	if is_instance_valid(_hint):
+		_hint.queue_free()
 	var layer := CanvasLayer.new()
+	_hint = layer
 	layer.layer = 90
 	var label := Label.new()
 	label.text = text

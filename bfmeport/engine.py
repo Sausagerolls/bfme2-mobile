@@ -4,6 +4,7 @@ import subprocess
 from pathlib import Path
 
 from .errors import BuildError
+from .patches import write_patches
 from .tools import MAC, OPENBFME, ROOT, TOOLS
 
 BIN = OPENBFME / "godot/bin"
@@ -50,7 +51,7 @@ def build_engine(target: str, out: Path) -> dict:
     if not (OPENBFME / "engine/CMakeLists.txt").exists():
         raise BuildError("OpenBFME is missing; run: python -m bfmeport setup")
     folder = out.resolve() / ("win" if target == "windows" else target)
-    for args in (["-S", OPENBFME / "engine", "-B", folder, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DOPENBFME_BUILD_TESTS=OFF", *options(target)],
+    for args in (["-S", OPENBFME / "engine", "-B", folder, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DOPENBFME_BUILD_TESTS=OFF", *write_patches(out.resolve() / "engine-patches"), *options(target)],
                  ["--build", folder, "--target", "openbfme", "--", "-k", "0"]):
         try:
             code = subprocess.run(["cmake", *args], cwd=ROOT).returncode

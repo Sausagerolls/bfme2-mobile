@@ -1,0 +1,67 @@
+"""Small changes to OpenBFME's engine for phones. Its own files are left alone: the build compiles changed copies instead."""
+from pathlib import Path
+
+from .errors import BuildError
+from .tools import OPENBFME
+
+PATCHES = {
+    # With something selected, a tap on one of your own units or buildings that would only walk there, or only move a rally
+    # point, selects it instead. A PC has a second mouse button for that. Repairing, entering and so on still work.
+    "GameClient/MessageStream/SelectionXlat.cpp": [(
+        "				return evaluates(newMine);\n",
+        "				const int order = m_commands.evaluateContextCommand(newMine, newMine->getPosition(), EvaluateType::EvaluateOnly);\n"
+        "				return order != 0 && order != MSG_DO_MOVETO && order != MSG_SET_RALLY_POINT;\n",
+    )],
+    # The ring of buttons over a building takes its width from the screen's width and its height from the height, for a 4:3
+    # screen; on a wide one the buttons come out flat. Keep the width and make them round.
+    "GameClient/ControlBarRadialMenu.cpp": [(
+        "	m_h = (int)((float)displayH * kButtonHeightScale);\n",
+        "	m_h = (int)((float)displayH * kButtonHeightScale);\n	m_h = m_h > m_w ? m_h : m_w;\n",
+    )],
+}
+
+SWAP = """# Written by bfmeport/patches.py: compile the changed copies in place of these files.
+function(bfmeport_swap)
+  foreach(name @NAMES@)
+    set(found FALSE)
+    foreach(target openbfme_core openbfme)
+      get_target_property(files ${target} SOURCES)
+      set(out "")
+      foreach(f ${files})
+        if(f MATCHES "(^|/)src/${name}$")
+          list(APPEND out "@FOLDER@/${name}")
+          set(found TRUE)
+        else()
+          list(APPEND out "${f}")
+        endif()
+      endforeach()
+      set_property(TARGET ${target} PROPERTY SOURCES ${out})
+    endforeach()
+    if(NOT found)
+      message(FATAL_ERROR "OpenBFME changed: ${name} is not in its build")
+    endif()
+  endforeach()
+endfunction()
+cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL bfmeport_swap)
+"""
+
+
+def patched(name: str, text: str) -> str:
+    for old, new in PATCHES[name]:
+        if text.count(old) != 1:
+            raise BuildError(f"OpenBFME changed: {name} no longer has {old.strip()!r} once")
+        text = text.replace(old, new)
+    return text
+
+
+def write_patches(folder: Path) -> list[str]:
+    """Write the changed copies; returns the CMake option that uses them."""
+    for name in PATCHES:
+        text = patched(name, (OPENBFME / "engine/src" / name).read_text(encoding="utf-8"))
+        file = folder / name
+        if not file.exists() or file.read_text(encoding="utf-8") != text:    # keep the date, so nothing is rebuilt for nothing
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(text, encoding="utf-8", newline="\n")
+    swap = folder / "swap.cmake"
+    swap.write_text(SWAP.replace("@NAMES@", " ".join(PATCHES)).replace("@FOLDER@", folder.as_posix()), encoding="utf-8", newline="\n")
+    return [f"-DCMAKE_PROJECT_OpenBFME_INCLUDE={swap.as_posix()}"]

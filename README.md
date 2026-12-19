@@ -16,12 +16,11 @@ project, not affiliated with or endorsed by EA, the OpenBFME team or any rights 
 |---|---|
 | Prepare game files on a PC | Works with English BFME2 1.06 + Witch-king 2.01 |
 | Touch gestures | Work in a real skirmish on a PC, using simulated touches |
-| Android | Plays a skirmish from the main menu on a *virtual* Android 15 phone. **Never run on a real one** |
+| Android | Plays a skirmish on a Samsung phone with Android 17 and 8 GB of memory. Long battles and the campaign are untested |
 | iOS | Builds on a GitHub-hosted Mac with Xcode 26, unsigned. **Never run on an iPhone or iPad** |
 | Touch menus and battle buttons | Work in the PC and virtual phone tests, at phone and tablet shapes |
 
 A battle used about 2.3 GB of memory on the virtual phone, so expect trouble on devices with 4 GB or less.
-Speed on real phones is unknown.
 
 ## iOS: what you need
 
@@ -114,7 +113,7 @@ graphics effects the phone cannot draw, and running out of memory while loading 
 
 | Gesture | Action |
 |---|---|
-| Tap | Select, or give an order |
+| Tap | Select one of your units or buildings, or give an order |
 | Double tap | Double-click |
 | Drag | Move the camera |
 | Pinch / twist | Zoom / rotate |
@@ -128,7 +127,10 @@ and the selected unit's or building's commands at the bottom right. They are abo
 allows. Touches that land just beside other small round controls are moved onto them. There are also:
 
 - **All** selects every fighting unit, **Base** moves the camera home, and **?** shows these controls
-- **1** to **4** are groups: hold to save the selected units, tap to select them, tap twice to go to them
+- **+** saves the selected units as a group, which gets a numbered button: tap to select them, tap twice to go
+  to them, hold to save other units there
+
+On the powers screen, the first tap on a power describes it and the second takes it.
 
 Leaving the app during a battle pauses it.
 
@@ -140,6 +142,9 @@ OpenBFME's Godot project with a few small changes, all made in `bfmeport/app.py`
 one script that overflows a phone's stack, one shader that does not compile, the start-up and display
 settings, and the text saying where to report problems. Please report problems with this app here, not to
 OpenBFME.
+
+Two engine files are also compiled from changed copies (`bfmeport/patches.py`): a tap on your own unit selects it
+rather than walking there, and the ring of buttons over a building is round on wide screens.
 
 ## Android
 
