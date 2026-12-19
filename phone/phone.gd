@@ -27,6 +27,8 @@ func _enter_tree() -> void:
 	if on_phone or OS.get_cmdline_user_args().has("--touch-test"):
 		first_settings(OS.get_user_data_dir().path_join("openbfme-display.cfg"), on_phone)
 	if on_phone:
+		# OpenBFME keeps a start-up cache under $HOME/.cache, which a phone app may not write; without this it is recomputed every start
+		OS.set_environment("XDG_CACHE_HOME", OS.get_cache_dir())
 		# the app's own storage: Documents on iOS, and where `bfmeport install` puts them on Android
 		var folder := OS.get_user_data_dir().path_join("game")
 		if OS.has_feature("android") and not missing_parts(folder).is_empty():
@@ -46,6 +48,8 @@ func _enter_tree() -> void:
 		touch.hud_source = _find_hud
 		touch.menu_source = _find_menu
 		touch.store_source = _find_powers
+		touch.foreign_source = _find_foreign
+		touch.locate = _locate
 		touch.dock = TouchDock.new()
 		touch.dock.hud_source = _find_hud
 		_touch = touch
@@ -113,6 +117,35 @@ func _find_hud() -> Object:
 	if scene == null or not "_hud" in scene:
 		return null
 	return scene.get("_hud")
+
+
+## Another player's unit or building under a point, when some of ours are selected and nothing waits for a target.
+func _find_foreign(at: Vector2) -> Dictionary:
+	var hud: Object = _find_hud()
+	if hud == null or hud.get_selection().is_empty() or hud.get_placement().get("placing", false) \
+			or hud.get_spellbook_state().get("targeting", false) or hud.beacon_state().get("gui_command", "") != "":
+		return {}
+	var scene := get_tree().current_scene
+	var first: Dictionary = scene._world.get_object(hud.get_selection()[0])
+	if first.get("owner", "") != scene._local_name:
+		return {}                             # something foreign is selected already: a tap selects
+	var id: int = hud.pick_probe(at, 0).get("picked", 0)
+	if id == 0:
+		return {}
+	var thing: Dictionary = scene._world.get_object(id)
+	if not thing.get("ok", false) or thing.owner == scene._local_name:
+		return {}
+	if thing.contained_by != 0:              # one soldier stands for the battalion
+		id = thing.contained_by
+	return {"id": id, "pixel": _locate(id)}
+
+
+func _locate(id: int) -> Vector2:
+	var hud: Object = _find_hud()
+	if hud == null:
+		return Vector2.INF
+	var thing: Dictionary = get_tree().current_scene._world.get_object(id)
+	return hud.world_to_pixel(Vector2(thing.x, thing.y)) if thing.get("ok", false) else Vector2.INF
 
 
 ## The powers on offer while the powers screen is open: {id, at, rect (window), active: can be taken now}

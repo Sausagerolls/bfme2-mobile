@@ -211,6 +211,26 @@ func _run() -> void:
 		note("tapping it again takes it", hud.get_spellbook_state().store.points < points, hud.get_spellbook_state().store.points); await shot("power-taken")
 	phone._touch.back(); await wait(2.0)
 	note("Back closes the powers", not hud.get_spellbook_state().get("store", {}).get("open", false) and not get_tree().current_scene._quit_open)
+	await dock_tap("powers", 0.08, 2.5)
+	spells = phone._find_powers().filter(func(p): return p.active)
+	get_tree().current_scene._world.debug_add_science_points(get_tree().current_scene._local_index, 10)
+	for n in mini(3, spells.size()):
+		await tap(spells[n].at, 0.08, 1.2); await tap(spells[n].at, 0.08, 1.2)
+	hud.close_spell_store(); await wait(3.0)
+	var book: Dictionary = hud.get_spellbook_state()
+	var mine: Array = phone._touch.dock.items.filter(func(i): return str(i.id).begins_with("spell"))
+	print("TOUCH spell book ", book.path, " ", book.slots, " large ", mine)
+	note("powers taken get large buttons", mine.size() > 0 and mine.size() == book.slots.filter(func(x): return x != "_unused").size(), mine.size())
+	await shot("my-powers")
+	if mine.size() > 0:
+		for i in 40:                            # new powers may need a moment
+			if hud.get_spellbook_state().slots.has("_up"): break
+			await wait(0.5)
+		var ready: int = hud.get_spellbook_state().slots.find("_up")
+		await dock_tap("spell%d" % maxi(ready, 0))
+		note("a large power button starts its power", hud.get_spellbook_state().targeting or hud.get_spellbook_state().slots[maxi(ready, 0)] != "_up", [ready, hud.get_spellbook_state().slots, hud.get_spellbook_state().target_power]); await shot("my-power-aimed")
+		at = size * Vector2(0.6, 0.35)
+		send(0, at, true); send(1, at + Vector2(90, 0), true); await wait(0.1); send(1, at, false); send(0, at, false); await wait(1.0)
 	await dock_tap("objectives", 0.08, 2.5)
 	print("TOUCH objectives stack ", shell().shell_stack()); note("the objectives button opens its screen", shell().shell_stack().has("PlayerTribute.apt") or shell().shell_stack().has("Objectives.apt")); await shot("objectives")
 	phone._touch.back(); await wait(2.0)

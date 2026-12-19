@@ -106,6 +106,39 @@ func _run() -> void:
 		if now_at == Vector2.INF and one.has(hud.pick_probe(p, 0).picked) and hud.trackpad_pan(Vector2.ZERO, p): now_at = p
 	send(0, now_at, true); await wait(0.08); send(0, now_at, false); await wait(1.2)
 	note("with a building selected, tapping a unit selects it", Array(hud.get_selection()) == one, [one, now_at, hud.get_selection()])
+	var game := get_tree().current_scene
+	var spot: Variant = hud.pixel_to_world(size * Vector2(0.83, 0.45))   # open ground, away from the large buttons
+	var enemy := -1
+	for p in game._world.cheat_players():
+		if p.index != game._local_index: enemy = p.index
+	other = game._world.create_object("GondorFarm", enemy, spot.x, spot.y, 0.0)
+	await wait(1.0)
+	var foe: Vector2 = phone._locate(other) + Vector2(0, -8)
+	print("TOUCH enemy ", other, " ", game._world.get_object(other).get("owner"), " at ", foe, " picks ", hud.pick_probe(foe, 0).picked, " foreign ", phone._find_foreign(foe))
+	await shot("5-enemy")
+	send(0, foe, true); await wait(0.06); send(0, foe, false); await wait(0.8)
+	note("one tap on an enemy keeps our unit selected", Array(hud.get_selection()) == one, hud.get_selection())
+	foe = phone._locate(other) + Vector2(0, -8)
+	for n in 2:
+		send(0, foe, true); await wait(0.06); send(0, foe, false); await wait(0.08)
+	await wait(1.0)
+	note("two taps on an enemy select it", Array(hud.get_selection()) == [other], [other, hud.get_selection()])
+	await shot("5-enemy-selected")
+	now_at = phone._locate(one[0]) + Vector2(0, -8)
+	send(0, now_at, true); await wait(0.08); send(0, now_at, false); await wait(1.2)
+	note("then a tap selects our unit again", Array(hud.get_selection()) == one, hud.get_selection())
+	spot = hud.pixel_to_world(size * Vector2(0.80, 0.62))
+	other = game._world.create_object("MordorFighter", enemy, spot.x, spot.y, 0.0)
+	await wait(0.3)
+	foe = phone._locate(other) + Vector2(0, -8)
+	for n in 2:
+		send(0, foe, true); await wait(0.05); send(0, foe, false); await wait(0.05)
+	await wait(0.8)
+	note("two taps on a moving enemy select it", Array(hud.get_selection()) == [other], [other, hud.get_selection()])
+	await shot("5-enemy-unit")
+	game._world.debug_kill_object(other) if game._world.has_method("debug_kill_object") else null
+	now_at = phone._locate(one[0]) + Vector2(0, -8)
+	send(0, now_at, true); await wait(0.08); send(0, now_at, false); await wait(1.2)
 	var dock: Object = null
 	for c in phone.get_children():
 		if c is CanvasLayer and "items" in c: dock = c

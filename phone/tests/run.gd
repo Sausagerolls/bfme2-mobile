@@ -11,6 +11,8 @@ var checks := 0
 
 class FakeHud extends Node:
 	var log: Array = []
+	var picked: Array = []
+	func select_object_with_message(id: int) -> bool: picked.append(id); return true
 	var view_options := {"alternate_mouse": true}
 	func set_view_options(o: Dictionary) -> void: view_options.merge(o, true)
 	func trackpad_pan(d: Vector2, at: Vector2) -> bool:
@@ -164,6 +166,14 @@ func _layout() -> void:
 			if all[i].at.x - d / 2 < view.x * 0.35 and all[i].at.y + d / 2 > view.y * 0.67: clash += 1
 			for j in i:
 				if all[i].at.distance_to(all[j].at) < d: clash += 1
+		var spells := range(8).map(func(i): return {"id": "spell%d" % i, "source": Vector2.ZERO, "radius": 1.0})
+		var with: Array = TouchDock.arrange(many.slice(0, 12), range(6).map(func(i): return {"id": "s%d" % i}), view, area, d, true, spells)
+		var hits := 0
+		for i in with.size():
+			if not area.encloses(Rect2(with[i].at - Vector2(d, d) / 2, Vector2(d, d))): hits += 1
+			for j in i:
+				if with[i].at.distance_to(with[j].at) < d: hits += 1
+		check("powers fit %s without overlap" % view, [hits, with.any(func(i): return i.id == "spell0")], [0, true])
 		check("19 commands fit %s without overlap" % view, [outside, clash], [0, 0])
 
 
@@ -218,6 +228,17 @@ func _nodes() -> void:
 		for i in 5: await process_frame
 		bought.append(rec.log.filter(func(e): return e[1]).map(func(e): return e[2]))
 	check("a power is taken only by a second tap, and only when it can be", bought, [[], [], [], [Vector2(500, 200)], [], [], []])
+	t.store_source = Callable(); t.foreign_source = func(p: Vector2) -> Dictionary: return {"id": 7, "pixel": p} if p.x < 400 else {}
+	t.locate = func(_id: int) -> Vector2: return Vector2(310, 200)
+	rec.log.clear(); _send(0, Vector2(300, 200), true); _send(0, Vector2(300, 200), false); _send(0, Vector2(302, 200), true); _send(0, Vector2(302, 200), false)
+	for i in 5: await process_frame
+	check("two taps on an enemy select it and give no order", [hud.picked, rec.log], [[7], []])
+	_send(0, Vector2(300, 200), true); _send(0, Vector2(300, 200), false)
+	await process_frame
+	check("one tap on an enemy waits for a second", rec.log, [])
+	OS.delay_msec(400)
+	for i in 5: await process_frame
+	check("then orders, where the enemy is by now", [hud.picked, rec.log.map(func(e): return [e[1], e[2]])], [[7], [[true, Vector2(310, 200)], [false, Vector2(310, 200)]]])
 	check("a large button gives way to one over a building", [TouchDock.covers(Vector2(100, 100), 90.0, Rect2(120, 60, 60, 60)), TouchDock.covers(Vector2(100, 100), 90.0, Rect2(220, 60, 60, 60))], [true, false])
 	print("%d checks, %d failed" % [checks, failed])
 	quit(1 if failed else 0)

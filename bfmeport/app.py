@@ -9,10 +9,11 @@ from pathlib import Path
 from .engine import BIN, IOS_MINIMUM, OUTPUT
 from .errors import BuildError
 from .scripts import make_loadable
-from .tools import OPENBFME, ROOT, TOOLS, godot
+from .tools import MAC, OPENBFME, ROOT, TOOLS, godot
 
 SOURCE = OPENBFME / "godot"
 PACKAGE = "org.bfmeport.phone"
+NAME = "BFME II"
 # the name inside the app; Android only packs libraries whose names start with "lib"
 PACKED = {"android": "libopenbfme.so", "android-emulator": "libopenbfme.so", "ios": "libopenbfme.dylib"}
 ANDROID = '''[preset.0]
@@ -37,12 +38,12 @@ architectures/x86_64=false
 version/code=1
 version/name="0.1"
 package/unique_name="%s"
-package/name="OpenBFME phone test"
+package/name="%s"
 package/signed=true
 screen/immersive_mode=true
 user_data_backup/allow=false
 command_line/extra_args=""
-''' % PACKAGE
+''' % (PACKAGE, NAME)
 IOS = '''[preset.0]
 name="iOS"
 platform="iOS"
@@ -65,6 +66,7 @@ application/version="1"
 application/min_ios_version="%(minimum)s"
 application/targeted_device_family=2
 application/export_project_only=true
+entitlements/increased_memory_limit=true
 user_data/accessible_from_files_app=true
 user_data/accessible_from_itunes_sharing=true
 '''
@@ -106,6 +108,8 @@ def assemble(dest: Path, platform: str | None, preset: str = "", testing: str = 
     text = replace_once(text, "window/size/viewport_height=720\n", "window/size/viewport_height=720\nwindow/handheld/orientation=4\n"
                         "window/frame_pacing/android/enable_frame_pacing=false\n")  # with it, some drivers never show a frame and then hang
     text = replace_once(text, 'config/name="OpenBFME"\n', 'config/name="OpenBFME"\nconfig/quit_on_go_back=false\n')
+    if platform:    # the name under the icon; a PC test keeps the old one, which also names its settings folder
+        text = replace_once(text, 'config/name="OpenBFME"\n', f'config/name="{NAME}"\n')
     project.write_text(text, encoding="utf-8", newline="\n")
     ext = dest / "openbfme.gdextension"
     lines = "".join(f'{platform.split("-")[0]}.{k}.{"x86_64" if "emulator" in platform else "arm64"} = "res://bin/{PACKED[platform]}"\n' for k in ("debug", "release")) if platform else ""
@@ -137,12 +141,12 @@ def touch_test(out: Path, bfme2: Path, rotwk: Path, size: str = "1600x720", menu
     for d in (user, shots):
         shutil.rmtree(d, ignore_errors=True)
         d.mkdir(parents=True)
-    env = {**configure_godot(), "BFME2_INSTALL": str(bfme2), "ROTWK_INSTALL": str(rotwk)}
+    env = {**(os.environ if MAC else configure_godot()), "BFME2_INSTALL": str(bfme2), "ROTWK_INSTALL": str(rotwk)}
     subprocess.run([godot(), "--headless", "--path", project, "--import"], capture_output=True, env=env, timeout=300)
     p = subprocess.run([godot(), "--headless", "--path", project, "--check-only", "-s", "res://phone/real_game.gd"], capture_output=True, text=True, env=env, timeout=120)
     if p.returncode:
         raise BuildError("the test script does not load:\n" + p.stderr[-600:])
-    env |= {"APPDATA": str(user), "LOCALAPPDATA": str(user)}
+    env |= {"HOME": str(user)} if MAC else {"APPDATA": str(user), "LOCALAPPDATA": str(user)}
     log = out / "touchtest.log"
     battle = [] if menus else ["--auto", "--advance=600", "--seed=7", "--start-spot=0"]
     with open(log, "w", encoding="utf-8") as f:

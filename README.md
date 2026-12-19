@@ -17,7 +17,7 @@ project, not affiliated with or endorsed by EA, the OpenBFME team or any rights 
 | Prepare game files on a PC | Works with English BFME2 1.06 + Witch-king 2.01 |
 | Touch gestures | Work in a real skirmish on a PC, using simulated touches |
 | Android | Plays a skirmish on a Samsung phone with Android 17 and 8 GB of memory. Long battles and the campaign are untested |
-| iOS | Builds on a GitHub-hosted Mac with Xcode 26, unsigned. **Never run on an iPhone or iPad** |
+| iOS | Plays a skirmish on an iPhone 15 Pro Max. Selecting an enemy with a double tap is tested on a Mac only. Long battles, the campaign and iPads are untested |
 | Touch menus and battle buttons | Work in the PC and virtual phone tests, at phone and tablet shapes |
 
 A battle used about 2.3 GB of memory on the virtual phone, so expect trouble on devices with 4 GB or less.
@@ -114,7 +114,7 @@ graphics effects the phone cannot draw, and running out of memory while loading 
 | Gesture | Action |
 |---|---|
 | Tap | Select one of your units or buildings, or give an order |
-| Double tap | Double-click |
+| Double tap | Double-click. On an enemy, selects it instead of attacking |
 | Drag | Move the camera |
 | Pinch / twist | Zoom / rotate |
 | Hold, then drag | Selection box |
@@ -130,6 +130,8 @@ allows. Touches that land just beside other small round controls are moved onto 
 - **+** saves the selected units as a group, which gets a numbered button: tap to select them, tap twice to go
   to them, hold to save other units there
 
+Powers you have taken get large buttons at the top right, clear of a phone's camera cut-out.
+
 On the powers screen, the first tap on a power describes it and the second takes it.
 
 Leaving the app during a battle pauses it.
@@ -143,8 +145,9 @@ one script that overflows a phone's stack, one shader that does not compile, the
 settings, and the text saying where to report problems. Please report problems with this app here, not to
 OpenBFME.
 
-Two engine files are also compiled from changed copies (`bfmeport/patches.py`): a tap on your own unit selects it
-rather than walking there, and the ring of buttons over a building is round on wide screens.
+A few engine files are also compiled from changed copies (`bfmeport/patches.py`): a tap on your own unit selects it
+rather than walking there, the ring of buttons over a building is round on wide screens, and on iOS saved games go to
+the app's Documents folder.
 
 ## Android
 
@@ -163,14 +166,17 @@ times, then turn on *USB debugging* in Developer options. Connect it by USB, acc
 This installs the app and copies about 8.3 GB into its private storage. If it is interrupted, run it again and
 it continues. Uninstalling the app also deletes the copied files and your saves.
 
+The app icon is drawn for this project; its source is `art/icon.svg`.
+
 ## Tests
 
     python -m unittest discover -s tests -t .
     <godot> --headless --path phone -s tests/run.gd
 
-`python -m bfmeport touchtest` plays a real skirmish on a Windows PC, and `touchtest --menus` goes from the
+`python -m bfmeport touchtest` plays a real skirmish on a Windows PC or a Mac, and `touchtest --menus` goes from the
 main menu into a battle and back. Add `--size 1024x768` for a tablet's shape. It needs your games and the Windows engine
-(`python -m bfmeport engine windows`, with llvm-mingw in `toolchain/llvm`).
+(`python -m bfmeport engine windows`, with llvm-mingw in `toolchain/llvm`) or the Mac one. On a Mac, name your prepared
+game files with `--game game/bfme2 --rotwk game/rotwk`.
 
 For a virtual phone (x86_64, Android 15), build with the target `android-emulator`. Adding `--play` to the
 `app` command makes an app that runs the menu test by itself.

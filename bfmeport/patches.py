@@ -4,7 +4,17 @@ from pathlib import Path
 from .errors import BuildError
 from .tools import OPENBFME
 
+# Godot has no application data folder on iOS and answers ".", which is inside the app, where nothing can be written: saved games,
+# profiles and created heroes were lost. Use the app's Documents folder there.
+DATA = "toNative(OS::get_singleton()->get_data_dir())"
+PHONE_DATA = 'toNative(OS::get_singleton()->has_feature("ios") ? OS::get_singleton()->get_user_data_dir() : OS::get_singleton()->get_data_dir())'
+
 PATCHES = {
+    "GodotDevice/GodotAptPlayer.cpp": [(f"toNative(rotwkInstall), {DATA}", f"toNative(rotwkInstall), {PHONE_DATA}")],
+    "GodotDevice/GodotRetailFileSystem.cpp": [
+        (f"userDataFolderOfInstall(rotwkRoot, {DATA}", f"userDataFolderOfInstall(rotwkRoot, {PHONE_DATA}"),
+        (f"userDataFolder({DATA}", f"userDataFolder({PHONE_DATA}"),
+    ],
     # With something selected, a tap on one of your own units or buildings that would only walk there, or only move a rally
     # point, selects it instead. A PC has a second mouse button for that. Repairing, entering and so on still work.
     "GameClient/MessageStream/SelectionXlat.cpp": [(

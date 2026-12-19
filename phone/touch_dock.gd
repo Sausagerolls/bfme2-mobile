@@ -13,6 +13,7 @@ const SYSTEM_R := 0.0240
 const ARC_R := 0.0250
 const SIDE_R := 0.0280
 const HERO_R := 0.0360
+const SPELL_R := 0.0330
 
 const GROUPS := 4
 const CAPTION := 0.21            # height of the words under a button, in button sizes
@@ -20,6 +21,7 @@ const CAPTIONS := {"menu": "Menu", "powers": "Powers", "objectives": "Goals", "a
 const DIK := {"ctrl": 0x1D, "alt": 0x38, "1": 0x02, "2": 0x03, "3": 0x04, "4": 0x05, "all": 0x10, "home": 0x23}
 const HELP := "One finger
     Tap: select, or give an order
+    Tap an enemy twice: select it, not attack it
     Drag: move the camera
     Hold, then drag: draw a box around units
     Hold a round button: read what it does
@@ -36,6 +38,7 @@ Groups
 
 Powers
     Tap one to read about it, again to take it
+    Yours wait at the top right: tap, then tap a target
 
 Placing a building
     Tap where it goes, or hold and drag to turn it
@@ -92,7 +95,7 @@ static func button_size(view: Vector2, dpi: float, pixels_per_unit: float) -> fl
 
 
 ## Commands fill from the bottom right, upwards; the menu buttons sit in the top left corner.
-static func arrange(commands: Array, system: Array, view: Vector2, area: Rect2, d: float, side_bar: bool) -> Array[Dictionary]:
+static func arrange(commands: Array, system: Array, view: Vector2, area: Rect2, d: float, side_bar: bool, powers: Array = []) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var step := d * 1.12
 	var right := minf(area.end.x, view.x * (0.955 if side_bar else 1.0)) - d * 0.62
@@ -114,6 +117,15 @@ static func arrange(commands: Array, system: Array, view: Vector2, area: Rect2, 
 			s.at = Vector2(area.position.x + d * 0.62 + across * step, area.position.y + d * 0.62)
 			across += 1
 		out.append(s)
+	# the powers fill from the top right, as far as the other buttons leave room
+	var free := clampi(int((right - (area.position.x + d * 0.62 + across * step)) / step) + 1, 1, 7)
+	var rows := ceili(commands.size() / float(columns))
+	var lowest := area.end.y - d * 0.62 - rows * step
+	for i in powers.size():
+		var p: Dictionary = powers[i].duplicate()
+		p.at = Vector2(right - (i % free) * step, area.position.y + d * 0.62 + (i / free) * step)
+		if p.at.y <= lowest:
+			out.append(p)
 	return out
 
 
@@ -271,16 +283,17 @@ func _collect(h: Object, view: Vector2) -> void:
 			plain.append({"id": str(n), "text": str(n)})
 	if bubbles.is_empty() and free_group() != "" and not h.get_selection().is_empty():   # units; a building has bubbles
 		plain.append({"id": "save", "text": "+"})
+	var powers := _powers(h, view)
 	var to_view := get_viewport().get_screen_transform().affine_inverse()
 	var safe := to_view * Rect2(DisplayServer.get_display_safe_area()) if OS.has_feature("mobile") else Rect2(Vector2.ZERO, view)
 	var area := safe.intersection(Rect2(Vector2.ZERO, view))
 	if area.size.x < view.x * 0.5 or area.size.y < view.y * 0.5:
 		area = Rect2(Vector2.ZERO, view)     # no sensible answer from the device
 	size = button_size(view, dpi, get_viewport().get_screen_transform().get_scale().y)
-	items = arrange(commands, system + plain, view, area, size, side_bar)
+	items = arrange(commands, system + plain, view, area, size, side_bar, powers)
 	# the buttons over a building come first: step aside where they would be covered
 	items = items.filter(func(i): return commands.any(func(c): return c.id == i.id) or not bubbles.any(func(b): return covers(i.at, size, b.rect)))
-	for c in commands + system:
+	for c in commands + system + powers:
 		snaps.append({"at": c.source, "r": c.radius * view.y})
 	for b in bubbles:
 		snaps.append({"at": b.rect.get_center(), "r": minf(b.rect.size.x, b.rect.size.y) * 0.5})
@@ -288,6 +301,27 @@ func _collect(h: Object, view: Vector2) -> void:
 		var w: Dictionary = h.find_button_window("HeroSelectUI.Hero%d" % n)
 		if w.found and Rect2(Vector2.ZERO, view).has_point(Vector2(w.x, w.y)):
 			snaps.append({"at": Vector2(w.x, w.y), "r": HERO_R * view.y})
+
+
+## The powers already taken. The game lists them down the screen's edge, where a phone may have its camera.
+func _powers(h: Object, view: Vector2) -> Array:
+	var out: Array = []
+	var book: Dictionary = h.get_spellbook_state()
+	if not book.get("shown", false):
+		return out
+	var path: String = book.path
+	if path.begins_with("_level"):
+		path = path.substr(path.find(".") + 1)
+	for k in book.slots.size():
+		if book.slots[k] == "_unused" or book.slot_buttons[k] < 0:
+			continue
+		for form in ["%s.Spell%d", "%s.Spells.Spell%d", "%s.Buttons.Spell%d", "%s.Spell%dClip"]:
+			var w: Dictionary = h.find_button_window(form % [path, k + 1])
+			if w.found:
+				if Rect2(Vector2.ZERO, view).has_point(Vector2(w.x, w.y)):
+					out.append({"id": "spell%d" % k, "source": Vector2(w.x, w.y), "radius": SPELL_R})
+				break
+	return out
 
 
 func _show(view: Vector2) -> void:

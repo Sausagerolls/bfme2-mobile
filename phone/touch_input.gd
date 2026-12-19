@@ -30,6 +30,9 @@ var _dock_finger := -1
 var _dock_item := {}
 var _dock_time := 0.0
 var _dock_held := false
+var foreign_source := Callable()  # (point) -> {id, pixel} of another player's thing there, when a tap would send our units at it; or {}
+var locate := Callable()       # (id) -> where that thing is on the screen now, or Vector2.INF
+var _waiting := {}             # a tap on such a thing, held back in case a second one follows: {id, at, pixel, due}
 var _ignored := {}             # the finger that closed the help card
 var _shift := {}               # finger -> correction, for a touch that landed beside a small control
 var hud_source := Callable()   # returns the in-game screen, or null in menus
@@ -169,6 +172,7 @@ func _power_touch(event: InputEventScreenTouch) -> bool:
 func _let_go() -> void:
 	_power_finger = -1
 	_power_read = ""
+	_waiting = {}
 	gestures.reset()
 	_shift.clear()
 	if _dock_finger != -1:
@@ -280,7 +284,10 @@ func _process(delta: float) -> void:
 			dock.visible = false              # the description opens underneath
 			_move(_dock_item.source)              # the game shows the description of what the pointer rests on
 	for a in gestures.take():
-		_perform(a)
+		if not _inspect(a):
+			_perform(a)
+	if not _waiting.is_empty() and _clock.call() >= _waiting.due:
+		_order_waiting()
 	# at most one button change per frame, as a real mouse gives: the game looks at what is under the pointer between them
 	while not _queue.is_empty():
 		var e: InputEvent = _queue.pop_front()
@@ -290,6 +297,39 @@ func _process(delta: float) -> void:
 		# except the right button: the game ignores a right click that lasts longer than a moment, whatever the frame rate
 		if e is InputEventMouseButton and not (e.button_index == MOUSE_BUTTON_RIGHT and e.pressed):
 			break
+
+
+## With our units selected, a tap on an enemy attacks it; a double tap selects it instead. The first tap waits for the second,
+## or the units would already be on their way. Returns true when the action was dealt with here.
+func _inspect(a: Dictionary) -> bool:
+	if not foreign_source.is_valid() or _menu() != null:
+		_waiting = {}
+		return false
+	if a.kind != "tap":
+		_order_waiting()
+		return false
+	var h := _hud()
+	if a.double and not _waiting.is_empty() and h != null:
+		var id: int = _waiting.id
+		_waiting = {}
+		h.select_object_with_message(id)
+		return true
+	_order_waiting()
+	var thing: Dictionary = foreign_source.call(a.at)
+	if thing.is_empty():
+		return false
+	_waiting = {"id": thing.id, "at": a.at, "pixel": thing.pixel, "due": _clock.call() + Gestures.DOUBLE_TAP_TIME}
+	return true
+
+
+## No second tap came: give the order, where the thing is by now.
+func _order_waiting() -> void:
+	if _waiting.is_empty():
+		return
+	var w := _waiting
+	_waiting = {}
+	var now: Vector2 = locate.call(w.id) if locate.is_valid() else Vector2.INF
+	_perform({"kind": "tap", "at": w.at + (now - w.pixel if now.is_finite() else Vector2.ZERO), "double": false})
 
 
 func _perform(a: Dictionary) -> void:
