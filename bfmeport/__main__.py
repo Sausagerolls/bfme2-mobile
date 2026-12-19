@@ -40,7 +40,18 @@ def main() -> int:
     m = sub.add_parser("bundle", help="pack the prepared game files into one file to move to a Mac")
     for x in (p, t, e, b, i, m):
         x.add_argument("--out", type=Path, default=Path("out"))
+    c = sub.add_parser("convert", help="make a finished Mac app, iPhone app or .ipa, game files included (used by the Mac converter)")
+    c.add_argument("--to", choices=("iphone", "ipa", "mac", "check"), required=True, help="check: only look at the game files")
+    c.add_argument("--source", type=Path, required=True, help="the folder with both games, or bfme-game-files.tar")
+    c.add_argument("--dest", type=Path, help="ipa, mac: the folder to write to")
+    c.add_argument("--device", default="", help="iphone: its identifier")
+    c.add_argument("--team", default="", help="iphone: your Apple Team ID")
+    c.add_argument("--bundle-id", default="", help="iphone: the app's identifier; one is made from your team if left out")
+    c.add_argument("--out", type=Path, default=Path("out"))
     a = ap.parse_args()
+    if a.command == "convert":
+        from .convert import main as convert
+        return convert(a)
     log = lambda s: print(s, file=sys.stderr)
     try:
         if a.command == "setup":

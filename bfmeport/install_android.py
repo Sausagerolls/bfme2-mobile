@@ -1,4 +1,6 @@
 """Put the app and the player's game files on their own Android phone over USB."""
+from __future__ import annotations
+
 import re
 import subprocess
 import time

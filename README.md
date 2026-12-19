@@ -22,6 +22,27 @@ project, not affiliated with or endorsed by EA, the OpenBFME team or any rights 
 
 A battle used about 2.3 GB of memory on the virtual phone, so expect trouble on devices with 4 GB or less.
 
+## The easy way: BFME Converter for Mac
+
+A Mac app that does everything below for you. It checks what your Mac needs, tells you how to get what is missing, and then:
+
+- **puts the game on your iPhone or iPad** by cable. An ordinary, free Apple Account is enough
+- or **makes a Mac app** with the game inside
+- or **saves an `.ipa` file** for AltStore and similar installers
+
+It needs a Mac with Apple silicon and macOS 14 or later, and Xcode 26 for anything but the Mac app. To build it:
+
+    git clone https://github.com/Sausagerolls/bfme2-mobile.git
+    cd bfme2-mobile
+    converter/build.sh          # makes "out/BFME Converter.app"
+
+Give it your installed game folders, copied from the PC, or `bfme-game-files.tar`.
+
+With a free account, Apple stops the app from opening after 7 days. Plug the phone in and press Install again: it is quick,
+and saved games stay. The `.ipa` leaves the cutscenes in a separate folder, because AltStore cannot open files over 4 GB.
+
+What it makes contains your game files, so do not share it. The rest of this page is for doing the same by hand.
+
 ## iOS: what you need
 
 **Computer and accounts**

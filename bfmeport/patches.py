@@ -2,14 +2,20 @@
 from pathlib import Path
 
 from .errors import BuildError
-from .tools import OPENBFME
+from .tools import OPENBFME, write_lf
 
 # Godot has no application data folder on iOS and answers ".", which is inside the app, where nothing can be written: saved games,
 # profiles and created heroes were lost. Use the app's Documents folder there.
 DATA = "toNative(OS::get_singleton()->get_data_dir())"
 PHONE_DATA = 'toNative(OS::get_singleton()->has_feature("ios") ? OS::get_singleton()->get_user_data_dir() : OS::get_singleton()->get_data_dir())'
 
+# The converter packs each video once, for both games, outside the game folders (BFME_VIDEOS).
 PATCHES = {
+    "GameClient/VideoPlayer.cpp": [
+        ('	gameDir("Data\\\\Movies\\\\");\n',
+         '	gameDir("Data\\\\Movies\\\\");\n	if (const char *videos = std::getenv("BFME_VIDEOS"); videos && *videos)\n		dirs.push_back({ videos, "" });\n'),
+        ("#include <cstddef>\n", "#include <cstddef>\n#include <cstdlib>\n"),
+    ],
     "GodotDevice/GodotAptPlayer.cpp": [(f"toNative(rotwkInstall), {DATA}", f"toNative(rotwkInstall), {PHONE_DATA}")],
     "GodotDevice/GodotRetailFileSystem.cpp": [
         (f"userDataFolderOfInstall(rotwkRoot, {DATA}", f"userDataFolderOfInstall(rotwkRoot, {PHONE_DATA}"),
@@ -71,7 +77,7 @@ def write_patches(folder: Path) -> list[str]:
         file = folder / name
         if not file.exists() or file.read_text(encoding="utf-8") != text:    # keep the date, so nothing is rebuilt for nothing
             file.parent.mkdir(parents=True, exist_ok=True)
-            file.write_text(text, encoding="utf-8", newline="\n")
+            write_lf(file, text)
     swap = folder / "swap.cmake"
-    swap.write_text(SWAP.replace("@NAMES@", " ".join(PATCHES)).replace("@FOLDER@", folder.as_posix()), encoding="utf-8", newline="\n")
+    write_lf(swap, SWAP.replace("@NAMES@", " ".join(PATCHES)).replace("@FOLDER@", folder.as_posix()))
     return [f"-DCMAKE_PROJECT_OpenBFME_INCLUDE={swap.as_posix()}"]

@@ -1,11 +1,11 @@
 """Pack the prepared game files into one file for moving to another computer. For the player's own use only."""
-import hashlib
 import json
 import shutil
 import tarfile
 from pathlib import Path
 
 from .errors import InstallError
+from .tools import digest_of
 
 
 def bundle(out: Path) -> dict:
@@ -31,14 +31,14 @@ def bundle(out: Path) -> dict:
     with tarfile.open(part) as tar:     # read it all back against the checksums taken from the games
         seen = 0
         for t in tar:
-            md5 = hashlib.file_digest(tar.extractfile(t), "md5").hexdigest()
+            md5 = digest_of(tar.extractfile(t), "md5")
             if md5 != record[t.name.removeprefix("game/")]["md5"]:
                 raise InstallError(f"{t.name} changed since it was prepared; run the phone command again")
             seen += 1
     if seen != len(record):
         raise InstallError("the bundle is incomplete")
     with open(part, "rb") as f:
-        sha = hashlib.file_digest(f, "sha256").hexdigest()
+        sha = digest_of(f, "sha256")
     part.replace(target)
     target.with_name(target.name + ".sha256").write_bytes(f"{sha}  {target.name}\n".encode())
     return {"file": str(target.resolve()), "bytes": target.stat().st_size, "files": seen, "sha256": sha}

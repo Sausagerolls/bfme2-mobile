@@ -15,6 +15,24 @@ static func missing_parts(folder: String) -> PackedStringArray:
 	return out
 
 
+## The game files the converter put inside the app itself, or "".
+static func packed_games() -> String:
+	if not OS.has_feature("template"):
+		return ""
+	var inside := OS.get_executable_path().get_base_dir()
+	var folder := inside.path_join("game") if OS.has_feature("ios") else inside.get_base_dir().path_join("Resources/game")
+	return folder if missing_parts(folder).is_empty() else ""
+
+
+static func _use(folder: String) -> void:
+	OS.set_environment("BFME2_INSTALL", folder.path_join("bfme2"))
+	OS.set_environment("ROTWK_INSTALL", folder.path_join("rotwk"))
+	# an app for AltStore has no room for the videos: the player may copy them to the app's own files
+	for videos in [folder.path_join("videos"), OS.get_user_data_dir().path_join("videos")]:
+		if DirAccess.dir_exists_absolute(videos):
+			OS.set_environment("BFME_VIDEOS", videos)
+
+
 var _touch: Node = null
 
 
@@ -26,6 +44,9 @@ func _enter_tree() -> void:
 	OS.set_environment("OPENBFME_NO_ONLINE_COUNT", "1")
 	if on_phone or OS.get_cmdline_user_args().has("--touch-test"):
 		first_settings(OS.get_user_data_dir().path_join("openbfme-display.cfg"), on_phone)
+	var packed := packed_games()
+	if packed != "" and not on_phone:
+		_use(packed)
 	if on_phone:
 		# OpenBFME keeps a start-up cache under $HOME/.cache, which a phone app may not write; without this it is recomputed every start
 		OS.set_environment("XDG_CACHE_HOME", OS.get_cache_dir())
@@ -33,13 +54,14 @@ func _enter_tree() -> void:
 		var folder := OS.get_user_data_dir().path_join("game")
 		if OS.has_feature("android") and not missing_parts(folder).is_empty():
 			folder = ANDROID_FOLDER
+		if packed != "":
+			folder = packed
 		var missing := missing_parts(folder)
 		if not OS.get_cmdline_user_args().is_empty():   # OpenBFME would take this for a test and not keep profiles
 			push_error("PHONE unexpected start options: %s" % OS.get_cmdline_user_args())
 		print("PHONE game files in ", folder, " missing: ", missing)
 		if missing.is_empty():
-			OS.set_environment("BFME2_INSTALL", folder.path_join("bfme2"))
-			OS.set_environment("ROTWK_INSTALL", folder.path_join("rotwk"))
+			_use(folder)
 		else:
 			DirAccess.make_dir_recursive_absolute(folder)
 			_explain.call_deferred(folder)

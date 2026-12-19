@@ -20,6 +20,8 @@ jobs:
         with: {python-version: "3.12"}
       - run: python -m pip install -r requirements.txt
       - run: python -m unittest discover -s tests -t .
+      - run: /usr/bin/python3 -m unittest discover -s tests -t .   # the converter runs on the Python that comes with Xcode
+      - run: converter/build.sh
       - run: python -m bfmeport setup
       - run: toolchain/godot/Godot.app/Contents/MacOS/Godot --headless --path phone -s tests/run.gd
       - run: python -m bfmeport engine macos

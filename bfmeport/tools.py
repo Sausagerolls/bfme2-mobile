@@ -1,4 +1,6 @@
 """Fetch the pinned tools into toolchain/ and OpenBFME into openbfme/. Every download is checked."""
+from __future__ import annotations
+
 import hashlib
 import platform
 import shutil
@@ -26,7 +28,18 @@ MAC, WINDOWS = platform.system() == "Darwin", platform.system() == "Windows"
 
 def digest(path: Path) -> str:
     with open(path, "rb") as f:
-        return hashlib.file_digest(f, "sha256").hexdigest()
+        return digest_of(f, "sha256")
+
+
+def digest_of(f, kind: str) -> str:
+    h = hashlib.new(kind)
+    while chunk := f.read(1 << 20):
+        h.update(chunk)
+    return h.hexdigest()
+
+
+def write_lf(path: Path, text: str) -> None:
+    path.write_bytes(text.encode("utf-8"))   # the same line ends on every computer
 
 
 def download(name: str, sha256: str) -> Path:
@@ -59,9 +72,7 @@ def git(*args, cwd: Path) -> str:
     return p.stdout.strip()
 
 
-def setup() -> dict:
-    if platform.system() not in EDITORS:
-        raise BuildError("setup supports macOS and Windows")
+def fetch_engine() -> None:
     if not (OPENBFME / ".git").exists():
         print("fetching OpenBFME", flush=True)
         OPENBFME.mkdir(exist_ok=True)
@@ -73,6 +84,11 @@ def setup() -> dict:
         git("checkout", "-q", OPENBFME_COMMIT, cwd=OPENBFME)
     git("submodule", "update", "-q", "--init", "--recursive", "--depth", "1", cwd=OPENBFME)
 
+
+def setup() -> dict:
+    if platform.system() not in EDITORS:
+        raise BuildError("setup supports macOS and Windows")
+    fetch_engine()
     home = TOOLS / "godot"
     home.mkdir(parents=True, exist_ok=True)
     (home / "_sc_").touch()  # keeps Godot's settings inside this folder
@@ -83,7 +99,7 @@ def setup() -> dict:
     else:
         zipfile.ZipFile(editor).extractall(home)
     folder = home / "editor_data/export_templates" / f"{VERSION}.stable"
-    wanted = ("version.txt", "ios.zip", "android_debug.apk", "android_release.apk")
+    wanted = ("version.txt", "ios.zip", "macos.zip", "android_debug.apk", "android_release.apk")
     if not all((folder / n).exists() for n in wanted):
         folder.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(download(*TEMPLATES)) as z:

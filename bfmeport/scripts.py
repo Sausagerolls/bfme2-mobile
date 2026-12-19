@@ -2,6 +2,8 @@
 import re
 from pathlib import Path
 
+from .tools import write_lf
+
 MOST = 100  # Godot reads "a" + "b" + "c" one level deeper per piece; a phone's main thread runs out of stack in the thousands
 PIECE = r'"[^"\\\n]*"'
 
@@ -20,6 +22,6 @@ def make_loadable(project: Path) -> list[str]:
         text = p.read_text(encoding="utf-8")
         new = join_strings(text)
         if new != text:
-            p.write_text(new, encoding="utf-8", newline="\n")
+            write_lf(p, new)
             changed.append(p.name)
     return changed

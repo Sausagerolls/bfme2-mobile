@@ -1,0 +1,359 @@
+"""From the player's game files to something they can play: an app on their iPhone, an .ipa file, or a Mac app.
+
+Progress goes to standard output as lines that start with @@ and hold JSON; every other line is log text."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tarfile
+import tempfile
+import venv
+from pathlib import Path, PurePosixPath
+from types import SimpleNamespace
+
+from .app import NAME, build_ios_app, build_mac_app, explain, sign
+from .errors import BuildError, InstallError
+from .phone import GAMES, load_policy, on_disk, plan_files
+from .tools import ROOT, TOOLS, setup
+
+GB = 1_000_000_000
+BATCH = 400_000_000           # bytes sent to the phone at a time, so the progress bar moves
+VIDEO = ".vp6"
+
+
+def tell(event: str, **more) -> None:
+    print("@@" + json.dumps({"event": event, **more}), flush=True)
+
+
+class Progress:
+    def __init__(self, total: int):
+        self.total, self.done, self.shown = max(total, 1), 0, -1
+
+    def __call__(self, n: int) -> None:
+        self.done += n
+        part = int(self.done * 200 / self.total)
+        if part != self.shown:
+            self.shown = part
+            tell("progress", value=min(self.done / self.total, 1.0))
+
+
+# ---- the game files -----------------------------------------------------------------------------------------------------
+
+class Member:
+    """A file inside the .tar, with the few things plan_files() and the copying need from a Path."""
+
+    def __init__(self, tar: tarfile.TarFile, info: tarfile.TarInfo):
+        self.tar, self.info = tar, info
+        self.name = PurePosixPath(info.name).name
+        self.suffix = PurePosixPath(info.name).suffix
+
+    def stat(self):
+        return SimpleNamespace(st_size=self.info.size)
+
+    def open(self, _mode: str = "rb"):
+        return self.tar.extractfile(self.info)
+
+
+def likeness(disk: dict, policy: dict) -> float:
+    """How much of a game is here, by the names and sizes of its archives."""
+    hits = sum(1 for a in policy["archives"] if a["path"].lower() in disk and disk[a["path"].lower()][1].stat().st_size == a["size"])
+    return hits / max(len(policy["archives"]), 1)
+
+
+def look(source: Path) -> list[dict]:
+    """Every place that could be a game: folders up to two levels down, or the folders in the bundle."""
+    if source.is_file():
+        try:
+            tar = tarfile.open(source)
+            members = [m for m in tar if m.isfile()]
+        except (tarfile.TarError, OSError) as e:
+            raise InstallError(f"{source.name} cannot be read. Copy it again from your PC") from e
+        places: dict[str, dict] = {}
+        for m in members:
+            parts = PurePosixPath(m.name).parts
+            if len(parts) > 2 and parts[0] == "game" and not parts[-1].startswith("._"):
+                rel = "/".join(parts[2:])
+                places.setdefault(parts[1], {})[rel.lower()] = (rel, Member(tar, m))
+        return list(places.values())
+    if not source.is_dir():
+        raise InstallError(f"{source} was not found. If it is on an external drive, connect the drive")
+    level, found = [source], []
+    for _ in range(3):
+        following = []
+        for folder in level:
+            try:
+                children = [p for p in folder.iterdir() if not p.name.startswith(".")]
+            except OSError:
+                continue
+            if any(p.suffix.lower() == ".big" for p in children):
+                found.append(folder)              # a game: its own folders are not more games
+            else:
+                following += [p for p in children if p.is_dir() and not p.is_symlink()]
+        level = following
+    return [on_disk(f) for f in found]
+
+
+def find_games(source: Path, policies: dict | None = None) -> list[dict]:
+    places = look(source)
+    files, problems = [], []
+    for game in GAMES:
+        policy = policies[game] if policies else load_policy(game)
+        best = max(places, key=lambda d: likeness(d, policy), default=None)
+        if best is None or likeness(best, policy) < 0.5:
+            problems.append(f"{GAMES[game][0]} was not found here")
+            continue
+        f, p = plan_files(game, best, policy)
+        files += f
+        problems += p
+    if problems:
+        more = f"\n…and {len(problems) - 8} more" if len(problems) > 8 else ""
+        raise InstallError("These game files will not work:\n" + "\n".join(problems[:8]) + more)
+    return arrange(files)
+
+
+def arrange(files: list[dict]) -> list[dict]:
+    """Both games carry the same videos: keep one of each, in a folder of their own."""
+    out, videos = [], {}
+    for f in files:
+        f = {**f, "size": f["src"].stat().st_size}
+        if not f["dst"].lower().endswith(VIDEO):
+            out.append(f)
+            continue
+        f["dst"] = "videos/" + PurePosixPath(f["dst"]).name.lower()
+        videos.setdefault(f["dst"], f)
+    return out + [videos[k] for k in sorted(videos)]
+
+
+class Checked:
+    """Reads a game file and compares it with the original's checksum at the end."""
+
+    def __init__(self, f: dict):
+        self.f, self.file, self.md5 = f, f["src"].open("rb"), hashlib.md5()
+
+    def read(self, n: int) -> bytes:
+        data = self.file.read(n)
+        self.md5.update(data)
+        if not data:
+            self.file.close()
+            if self.f["md5"] and not self.f["loose"] and self.md5.hexdigest() != self.f["md5"]:
+                raise InstallError(f"{PurePosixPath(self.f['dst']).name} is damaged or has been modified. Copy your game files again")
+        return data
+
+
+def copy(f: dict, target: Path, progress) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    source = Checked(f)
+    with open(target, "wb") as o:
+        while data := source.read(4 << 20):
+            o.write(data)
+            progress(len(data))
+
+
+# ---- the steps ------------------------------------------------------------------------------------------------------------
+
+def build_tools() -> None:
+    """CMake and Ninja, in a folder of our own: nothing is installed on the Mac itself."""
+    env = TOOLS / "python"
+    os.environ["PATH"] = f"{env / 'bin'}{os.pathsep}{os.environ['PATH']}"
+    if (env / "bin/cmake").exists() and (env / "bin/ninja").exists():
+        return
+    venv.create(env, with_pip=True, clear=True)
+    p = subprocess.run([env / "bin/python3", "-m", "pip", "install", "--disable-pip-version-check", "-r", ROOT / "requirements.txt"],
+                       stdout=sys.stdout, stderr=subprocess.STDOUT)
+    if p.returncode:
+        raise BuildError("The build tools could not be downloaded. Check your internet connection and try again")
+
+
+def room(folder: Path, need: int, what: str) -> None:
+    free = shutil.disk_usage(folder).free
+    if free < need:
+        raise BuildError(f"{what} needs {need / GB:.0f} GB free, and there is {free / GB:.0f} GB. Free some space or choose another place")
+
+
+def engine(target: str, out: Path) -> None:
+    from .engine import build_engine
+    build_engine(target, out)
+
+
+def to_mac(files: list[dict], out: Path, dest: Path) -> dict:
+    app, final = build_mac_app(out), dest / f"{NAME}.app"
+    tell("step", id="games")
+    room(dest, sum(f["size"] for f in files) + GB, "The Mac app")
+    work = Path(tempfile.mkdtemp(prefix=".bfme-", dir=dest))
+    try:
+        half = work / final.name
+        shutil.copytree(app, half, symlinks=True)
+        progress = Progress(sum(f["size"] for f in files))
+        for f in files:
+            copy(f, half / "Contents/Resources/game" / f["dst"], progress)
+        tell("step", id="finish")
+        for library in half.rglob("*.dylib"):
+            sign(library)
+        sign(half)
+        if final.exists():
+            final.rename(work / "old.app")
+        half.rename(final)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    return {"path": str(final)}
+
+
+def to_ipa(files: list[dict], out: Path, dest: Path) -> dict:
+    from .ipa import Ipa
+    app = build_ios_app(out)
+    tell("step", id="games")
+    games = [f for f in files if not f["dst"].startswith("videos/")]
+    videos = [f for f in files if f["dst"].startswith("videos/")]
+    room(dest, 6 * GB, "The .ipa file")
+    final, part = dest / f"{NAME}.ipa", dest / f".{NAME}.ipa.part"
+    progress = Progress(sum(f["size"] for f in files))
+    try:
+        with Ipa(part) as ipa:
+            for p in sorted(app.rglob("*")):
+                if p.is_file():
+                    with open(p, "rb") as f:
+                        ipa.add(f"Payload/{app.name}/{p.relative_to(app).as_posix()}", f, 0o755 if os.access(p, os.X_OK) else 0o644)
+            for f in games:
+                ipa.add(f"Payload/{app.name}/game/{f['dst']}", Checked(f), 0o644, progress)
+        os.replace(part, final)
+    finally:
+        part.unlink(missing_ok=True)
+    folder = dest / f"{NAME} videos" / "videos"
+    for f in videos:
+        copy(f, folder / PurePosixPath(f["dst"]).name, progress)
+    return {"path": str(final), "videos": str(folder)}
+
+
+def devicectl(*args, output: Path | None = None) -> dict:
+    with tempfile.TemporaryDirectory() as t:
+        report = Path(t) / "r.json"
+        p = subprocess.run(["xcrun", "devicectl", *args, "--json-output", report], capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if p.returncode:
+            print(p.stdout + p.stderr, flush=True)
+            raise BuildError(explain(p.stderr or p.stdout))
+        return json.loads(report.read_text(encoding="utf-8")).get("result", {})
+
+
+def on_phone(device: str, bundle: str) -> dict[str, int]:
+    """The game files the phone already has."""
+    try:
+        r = devicectl("device", "info", "files", "--device", device, "--domain-type", "appDataContainer", "--domain-identifier", bundle,
+                      "--subdirectory", "Documents/game")
+    except BuildError:
+        return {}                                 # a new app: there is no such folder yet
+    return {f["relativePath"]: f.get("metadata", {}).get("size", -1) for f in r.get("files", [])}
+
+
+def batches(files: list[dict]) -> list[list[dict]]:
+    """Files for one folder of the phone, sent together."""
+    out: list[list[dict]] = []
+    for f in sorted(files, key=lambda f: (str(PurePosixPath(f["dst"]).parent), f["dst"])):
+        if not out or PurePosixPath(out[-1][0]["dst"]).parent != PurePosixPath(f["dst"]).parent or sum(x["size"] for x in out[-1]) + f["size"] > BATCH:
+            out.append([])
+        out[-1].append(f)
+    return out
+
+
+def to_iphone(files: list[dict], out: Path, device: str, team: str, bundle: str) -> dict:
+    bundle = bundle or f"org.bfmeport.{team.lower()}"     # an identifier belongs to one account, so each needs its own
+    app = build_ios_app(out, team, bundle, device)
+    tell("step", id="install")
+    devicectl("device", "install", "app", "--device", device, app)
+    tell("step", id="games")
+    there = on_phone(device, bundle)
+    missing = [f for f in files if there.get(f["dst"]) != f["size"]]
+    progress = Progress(sum(f["size"] for f in missing) * 2)
+    for group in batches(missing):
+        # through this Mac's disk: checked on the way, and with the names the engine expects
+        with tempfile.TemporaryDirectory(dir=out) as t:
+            sources = []
+            for f in group:
+                local = Path(t) / PurePosixPath(f["dst"]).name
+                copy(f, local, progress)
+                sources += ["--source", local]
+            folder = f"Documents/game/{PurePosixPath(group[0]['dst']).parent.as_posix()}/"
+            devicectl("device", "copy", "to", "--device", device, "--domain-type", "appDataContainer", "--domain-identifier", bundle,
+                      *sources, "--destination", folder if len(group) > 1 else folder + local.name)
+            progress(sum(f["size"] for f in group))
+    tell("step", id="finish")
+    there = on_phone(device, bundle)
+    lost = [f["dst"] for f in files if there.get(f["dst"]) != f["size"]]
+    if lost:
+        raise BuildError(f"{len(lost)} game files did not reach the phone. Keep it unlocked and plugged in, then try again: only those are sent")
+    opened = subprocess.run(["xcrun", "devicectl", "device", "process", "launch", "--device", device, bundle], capture_output=True, text=True)
+    untrusted = "trust" in (opened.stderr + opened.stdout).lower()
+    return {"opened": opened.returncode == 0, "trust": untrusted, "copied": len(missing)}
+
+
+def steps(to: str) -> list[dict]:
+    names = [("check", "Check your game files"), ("tools", "Get the build tools"), ("engine-mac", "Build the engine")]
+    if to != "mac":
+        names.append(("engine-ios", "Build the engine for iPhone"))
+    names.append(("app", "Build the app"))
+    if to == "iphone":
+        names += [("install", "Install the app on your iPhone"), ("games", "Copy the game to your iPhone")]
+    else:
+        names.append(("games", "Add your game files"))
+    if to != "ipa":
+        names.append(("finish", "Finish"))
+    return [{"id": i, "title": t} for i, t in names]
+
+
+def run(a) -> dict:
+    out = a.out.resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    if a.to in ("ipa", "mac") and (a.dest is None or not a.dest.is_dir()):
+        raise BuildError("Choose a folder to save to")
+    if a.to == "iphone" and not (a.device and a.team):
+        raise BuildError("Choose an iPhone and an Apple Account")
+    tell("plan", steps=steps(a.to))
+    tell("step", id="check")
+    from .tools import OPENBFME, fetch_engine
+    if not (OPENBFME / "engine/CMakeLists.txt").exists():
+        fetch_engine()                            # it also holds the list of the games' original files
+    files = find_games(a.source.resolve())
+    if a.to == "check":
+        return {"files": len(files), "bytes": sum(f["size"] for f in files)}
+    tell("step", id="tools")
+    room(out, (4 if (TOOLS / "godot").exists() else 8) * GB, "Building the app")
+    build_tools()
+    setup()
+    tell("step", id="engine-mac")
+    engine("macos", out)
+    if a.to != "mac":
+        tell("step", id="engine-ios")
+        engine("ios", out)
+    tell("step", id="app")
+    if a.to == "mac":
+        return to_mac(files, out, a.dest.resolve())
+    if a.to == "ipa":
+        return to_ipa(files, out, a.dest.resolve())
+    return to_iphone(files, out, a.device, a.team, a.bundle_id)
+
+
+def main(a) -> int:
+    if hasattr(os, "setpgrp"):                    # stopping the conversion also stops the compilers it started
+        os.setpgrp()
+
+        def stop(*_):
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
+            os.killpg(0, signal.SIGTERM)
+            raise SystemExit(130)                 # and the temporary files are removed on the way out
+        signal.signal(signal.SIGTERM, stop)
+    try:
+        tell("done", **run(a))
+        return 0
+    except (InstallError, BuildError) as e:
+        tell("error", message=str(e))
+    except OSError as e:
+        tell("error", message=f"{e.strerror or e}: {e.filename}" if e.filename else str(e))
+    except Exception as e:                        # the window shows this instead of stopping without a word
+        import traceback
+        traceback.print_exc()
+        tell("error", message=f"Something unexpected went wrong ({type(e).__name__}: {e}). The log has the details")
+    return 1

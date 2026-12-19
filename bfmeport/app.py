@@ -1,5 +1,8 @@
 """Assemble the phone app: a copy of OpenBFME's Godot project plus our phone layer. Contains no game files."""
+from __future__ import annotations
+
 import os
+import plistlib
 import re
 import shutil
 import subprocess
@@ -9,7 +12,7 @@ from pathlib import Path
 from .engine import BIN, IOS_MINIMUM, OUTPUT
 from .errors import BuildError
 from .scripts import make_loadable
-from .tools import MAC, OPENBFME, ROOT, TOOLS, godot
+from .tools import MAC, OPENBFME, ROOT, TOOLS, godot, write_lf
 
 SOURCE = OPENBFME / "godot"
 PACKAGE = "org.bfmeport.phone"
@@ -71,6 +74,30 @@ user_data/accessible_from_files_app=true
 user_data/accessible_from_itunes_sharing=true
 '''
 
+MACOS = '''[preset.0]
+name="macOS"
+platform="macOS"
+runnable=true
+advanced_options=false
+dedicated_server=false
+custom_features=""
+export_filter="all_resources"
+include_filter=""
+exclude_filter=""
+export_path=""
+script_export_mode=2
+
+[preset.0.options]
+export/distribution_type=0
+binary_format/architecture="universal"
+application/bundle_identifier="%(bundle)s"
+application/short_version="0.1"
+application/version="1"
+application/min_macos_version="13.00"
+codesign/codesign=0
+notarization/notarization=0
+'''
+
 
 def replace_once(text: str, old: str, new: str) -> str:
     if text.count(old) != 1:
@@ -91,13 +118,13 @@ def assemble(dest: Path, platform: str | None, preset: str = "", testing: str = 
     for name, why in (("REPORT_HINT", ""), ("NO_LOG_REPORT_HINT", "No session log was created. ")):
         line = next(x for x in text.splitlines() if x.startswith(f"const {name} := "))
         text = replace_once(text, line + "\n", f'const {name} := "{why}{REPORT}"\n')
-    release.write_text(text, encoding="utf-8", newline="\n")
+    write_lf(release, text)
     # OpenBFME's low graphics shader for the ground does not compile: the call lacks the ground's colour, which the full one passes
     low = dest / "shaders/terrain_low.gdshader"
-    low.write_text(replace_once(low.read_text(encoding="utf-8"), "sel_alpha_at(vec3(v_sage_xy, 0.0), false);",
-                                "sel_alpha_at(vec3(v_sage_xy, 0.0), false, clamp(output_gamma == 1.0 ? ALBEDO : shadow_to_gamma(ALBEDO), 0.0, 1.0));"),
-                   encoding="utf-8", newline="\n")
-    if platform:
+    write_lf(low, replace_once(low.read_text(encoding="utf-8"), "sel_alpha_at(vec3(v_sage_xy, 0.0), false);",
+                                "sel_alpha_at(vec3(v_sage_xy, 0.0), false, clamp(output_gamma == 1.0 ? ALBEDO : shadow_to_gamma(ALBEDO), 0.0, 1.0));"))
+    phone = platform if platform != "macos" else None   # OpenBFME's own project already names the Mac library
+    if phone:
         shutil.copy2(BIN / OUTPUT[platform], dest / "bin" / PACKED[platform])
     if testing:
         shutil.copy2(ROOT / "phone/tests" / testing, dest / "phone/real_game.gd")
@@ -110,11 +137,13 @@ def assemble(dest: Path, platform: str | None, preset: str = "", testing: str = 
     text = replace_once(text, 'config/name="OpenBFME"\n', 'config/name="OpenBFME"\nconfig/quit_on_go_back=false\n')
     if platform:    # the name under the icon; a PC test keeps the old one, which also names its settings folder
         text = replace_once(text, 'config/name="OpenBFME"\n', f'config/name="{NAME}"\n')
-    project.write_text(text, encoding="utf-8", newline="\n")
+    write_lf(project, text)
     ext = dest / "openbfme.gdextension"
-    lines = "".join(f'{platform.split("-")[0]}.{k}.{"x86_64" if "emulator" in platform else "arm64"} = "res://bin/{PACKED[platform]}"\n' for k in ("debug", "release")) if platform else ""
-    ext.write_text(replace_once(ext.read_text(encoding="utf-8"), "[libraries]\n", "[libraries]\n\n" + lines), encoding="utf-8", newline="\n")
-    (dest / "export_presets.cfg").write_text(preset, encoding="utf-8", newline="\n")
+    lines = "".join(f'{platform.split("-")[0]}.{k}.{"x86_64" if "emulator" in platform else "arm64"} = "res://bin/{PACKED[platform]}"\n' for k in ("debug", "release")) if phone else ""
+    write_lf(ext, replace_once(ext.read_text(encoding="utf-8"), "[libraries]\n", "[libraries]\n\n" + lines))
+    if platform == "macos":       # Godot's Mac template is universal; the engine is built for Apple silicon, so name that one everywhere
+        write_lf(ext, ext.read_text(encoding="utf-8").replace("macos.template_debug.universal.dylib", "macos.template_debug.arm64.dylib"))
+    write_lf(dest / "export_presets.cfg", preset)
     return dest
 
 
@@ -229,3 +258,76 @@ def build_ios(out: Path, team: str, bundle: str) -> dict:
         errors.append("the engine library is missing from the Xcode project")
     fail_if(errors + game_files(names), log)
     return {"xcode_project": str(folder / "bfme.xcodeproj")}
+
+
+def build_ios_app(out: Path, team: str = "", bundle: str = PACKAGE, device: str = "") -> Path:
+    """Compile the Xcode project: signed for one device with the player's own account (a free one will do), or unsigned for an
+    installer that signs the app itself."""
+    out = out.resolve()
+    build_ios(out, team or "ABCDE12345", bundle)
+    wishes = out / "xcode/bfme/bfme.entitlements"
+    data = out / ("dd-signed" if team else "dd-unsigned")
+    where = [f"id={device}", "-allowProvisioningUpdates", "-allowProvisioningDeviceRegistration"] if team else ["generic/platform=iOS", "CODE_SIGNING_ALLOWED=NO"]
+    for last in (False, True):
+        p = subprocess.run(["xcodebuild", "-project", out / "xcode/bfme.xcodeproj", "-scheme", "bfme", "-configuration", "Debug",
+                            "-derivedDataPath", data, "-destination", *where, "build"],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+        text = p.stdout + p.stderr
+        (out / "xcodebuild.log").write_text(text, encoding="utf-8")
+        if not p.returncode:
+            break
+        if not last and team and re.search("increased.memory", text, re.I):
+            wishes.write_bytes(plistlib.dumps({}))     # an account that may not ask for more memory: do without
+            continue
+        raise BuildError(explain(text))
+    app = data / "Build/Products/Debug-iphoneos/bfme.app"
+    if not team:
+        # a throwaway signature: installers replace it, but read what the app asks for from it
+        sign(app / "Frameworks/libopenbfme.framework")
+        sign(app, "--entitlements", wishes)
+    return app
+
+
+REASONS = (
+    (r"No Accounts?\b|No account for team|session has expired|Unable to log in|credentials", "Xcode is not signed in. Open Xcode > Settings > Accounts and sign in with your Apple Account, then try again"),
+    (r"maximum App ID limit|maximum number of App IDs", "Apple lets a free account register 10 apps a week, and yours has. Try again in a few days"),
+    (r"maximum number of (installed )?apps|free (developer|development) profile", "Apple lets a free account keep 3 apps on a phone. Delete one that you installed this way, then try again"),
+    (r"license agreement|PLA Update", "Apple has new terms to accept. Sign in at developer.apple.com/account, accept them, then try again"),
+    (r"Developer Mode", "Turn on Developer Mode on the phone: Settings > Privacy & Security > Developer Mode"),
+    (r"errSecInternalComponent|User interaction is not allowed", "The Mac did not let Xcode use your signing key. Try again, and choose Always Allow when asked for your Mac's password"),
+    (r"is not installed\. (Please )?download|iOS [0-9.]+ is not installed", "Xcode's iOS component is missing. Open Xcode > Settings > Components and install iOS"),
+    (r"Locked|not, or could not be, unlocked|device is locked|passcode", "The phone is locked. Unlock it, keep it awake, then try again"),
+    (r"not paired|Unable to connect|not connected|connection was (lost|interrupted|invalidated)|Unable to find a (device|destination)", "The phone is not connected. Plug it in, unlock it and tap Trust, then try again"),
+    (r"not enough (space|storage)|No space left|insufficient storage", "There is not enough free space. The phone needs about 9 GB"),
+)
+
+
+def explain(text: str) -> str:
+    for pattern, words in REASONS:
+        if re.search(pattern, text, re.I):
+            return words
+    found = [x.strip() for x in text.splitlines() if "error:" in x.lower()] or text.strip().splitlines()
+    return "Something went wrong:\n" + "\n".join(found[-4:])
+
+
+def build_mac_app(out: Path) -> Path:
+    need("macos")
+    out = out.resolve()
+    project, folder, log = assemble(out / "app-macos", "macos", MACOS % {"bundle": PACKAGE}), out / "mac", out / "app-macos.log"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    app = folder / f"{NAME}.app"
+    errors = export(project, "macOS", app, log)
+    if not any(app.rglob("*openbfme*.dylib")):
+        errors.append("the engine library is missing from the app")
+    fail_if(errors, log)
+    for program in (app / "Contents/MacOS").iterdir():      # without the Intel half, an Intel Mac says why it cannot open the app
+        if subprocess.run(["lipo", program, "-thin", "arm64", "-output", program], capture_output=True).returncode:
+            raise BuildError(f"{program.name} has no Apple silicon part")
+    return app
+
+
+def sign(path: Path, *extra) -> None:
+    p = subprocess.run(["codesign", "--force", "--sign", "-", *extra, path], capture_output=True, text=True)
+    if p.returncode:
+        raise BuildError(f"{path.name} could not be signed: {p.stderr.strip()}")

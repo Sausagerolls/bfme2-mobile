@@ -1,4 +1,6 @@
 """Prepare the player's own two installs as one folder to copy to a phone. Read-only on the installs."""
+from __future__ import annotations
+
 import hashlib
 import json
 import os
@@ -54,18 +56,28 @@ def excluded_paths(policy: dict) -> set[str]:
     return found
 
 
+def on_disk(root: Path) -> dict[str, tuple[str, Path]]:
+    """Every file by its lower-case path: (its real path, the file). Skips the notes macOS leaves on foreign drives."""
+    names = ((p.relative_to(root).as_posix(), p) for p in root.rglob("*") if p.is_file() and not p.name.startswith("._"))
+    return {n.lower(): (n, p) for n, p in names}
+
+
 def plan(game: str, root: Path, policy: dict) -> tuple[list[dict], list[str]]:
     """Files to copy and reasons this install will not work. Sizes only; contents are checked while copying."""
     title = GAMES[game][0]
     if not root.is_dir():
         return [], [f"{title}: {root} is not a folder"]
-    disk = {p.relative_to(root).as_posix().lower(): p for p in root.rglob("*") if p.is_file()}
+    return plan_files(game, on_disk(root), policy)
+
+
+def plan_files(game: str, disk: dict, policy: dict) -> tuple[list[dict], list[str]]:
+    title = GAMES[game][0]
     loose = {a["path"].lower() for a in policy.get("entryChecked", [])}
     files, problems, known = [], [], excluded_paths(policy)
     for a in policy["archives"]:
         key = a["path"].lower()
         known.add(key)
-        src = disk.get(key)
+        src = disk.get(key, (None, None))[1]
         if src is None:
             problems.append(f"{title}: {a['path']} is missing")
         elif src.stat().st_size != a["size"] and key not in loose:
@@ -75,8 +87,8 @@ def plan(game: str, root: Path, policy: dict) -> tuple[list[dict], list[str]]:
             files.append({"src": src, "dst": f"{game}/{a['path']}", "md5": a["md5"], "loose": key in loose})
     problems += [f"{title}: {r} is not part of the original game (a mod?)"
                  for r in sorted(disk) if r.endswith(".big") and r not in known]
-    files += [{"src": p, "dst": f"{game}/{p.relative_to(root).as_posix()}", "md5": None, "loose": False}
-              for r, p in sorted(disk.items()) if p.suffix.lower() in EXTRA or r in NAMED]
+    files += [{"src": p, "dst": f"{game}/{name}", "md5": None, "loose": False}
+              for r, (name, p) in sorted(disk.items()) if p.suffix.lower() in EXTRA or r in NAMED]
     if game == "rotwk" and "gi.dat" not in disk:
         problems.append(f"{title}: gi.dat is missing")
     return files, problems
