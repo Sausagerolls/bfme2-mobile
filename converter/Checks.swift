@@ -171,7 +171,7 @@ enum Checks {
 
     @MainActor static func androidNeeds(_ phone: Android?, accepted: Bool, getting: Bool, problem: String?, accept: @escaping @MainActor () -> Void) -> [Need] {
         guard accepted else {
-            return [Need(id: "android", title: "Google's Android tools", detail: "Free, about 1.3 GB, fetched by this converter. Google asks you to accept its licence first.",
+            return [Need(id: "android", title: "Google's Android tools", detail: "Free, fetched by this converter: with the build, about 13 GB in its own folder. Google asks you to accept its licence first.",
                          state: .missing, button: "Review…", action: accept)]
         }
         if getting { return [Need(id: "android", title: "Google's Android tools", detail: "Fetching the part that finds your phone…", state: .missing)] }

@@ -285,7 +285,7 @@ class Window:
             return
         ttk = self.ttk
         self.files.configure(text="\n".join(self.sources) or "Not found by itself. Choose the folder that holds both The Battle for Middle-earth II (1.06) and "
-                             "The Rise of the Witch-king (2.01), in English and without mods.")
+                             "The Rise of the Witch-king (2.01), without mods.")
         for w in (*self.choice.winfo_children(), *self.list.winfo_children()):
             w.destroy()
         self.choice.configure(height=1)                # an emptied frame keeps its old height otherwise

@@ -106,8 +106,8 @@ games with other people. If the app closes while loading it, the next start show
 
 **Game files**
 
-- [ ] The Battle for Middle-earth II, patched to 1.06, and The Rise of the Witch-king, patched to 2.01, both
-      in English, installed on a Windows PC
+- [ ] The Battle for Middle-earth II, patched to 1.06, and The Rise of the Witch-king, patched to 2.01, in English
+      or another language OpenBFME knows, installed on a Windows PC
 - [ ] The bundle made on that PC (about 8.3 GB), and a way to move it to the Mac, such as an
       exFAT USB drive
 

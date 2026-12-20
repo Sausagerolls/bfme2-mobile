@@ -125,7 +125,7 @@ struct Choose: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(model.source?.lastPathComponent ?? "Drop your games here").fontWeight(.medium)
                 Text(model.source == nil
-                    ? "The folder with The Battle for Middle-earth II (1.06) and The Rise of the Witch-king (2.01), both in English, or bfme-game-files.tar"
+                    ? "The folder with The Battle for Middle-earth II (1.06) and The Rise of the Witch-king (2.01), without mods, or bfme-game-files.tar"
                     : (model.source?.deletingLastPathComponent().path ?? ""))
                     .font(.callout).foregroundStyle(.secondary).lineLimit(3).fixedSize(horizontal: false, vertical: true)
             }
