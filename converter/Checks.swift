@@ -214,7 +214,10 @@ enum Checks {
     }
 
     static func free(_ folder: URL) -> Int64 {
-        (try? folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage) ?? 0
+        // the folder may be a link to another drive, whose free space macOS reports only as the plain figure
+        let values = try? folder.resolvingSymlinksInPath().resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
+        if let important = values?.volumeAvailableCapacityForImportantUsage, important > 0 { return important }
+        return Int64(values?.volumeAvailableCapacity ?? 0)
     }
 
     @MainActor static func needs(for goal: Goal, teams: [Team], phones: [Phone], phone: Phone?, workspace: URL, firstTime: Bool, android: [Need] = []) async -> [Need] {
