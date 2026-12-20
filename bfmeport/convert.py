@@ -19,7 +19,7 @@ from types import SimpleNamespace
 from .app import NAME, build_ios_app, build_mac_app, explain, sign
 from .errors import BuildError, InstallError
 from .phone import GAMES, load_policy, on_disk, plan_files
-from .tools import ROOT, TOOLS, WINDOWS, setup, setup_android, setup_git
+from .tools import ROOT, TOOLS, WINDOWS, setup, setup_android, setup_git, setup_llvm
 
 GB = 1_000_000_000
 BATCH = 400_000_000           # bytes sent to the phone at a time, so the progress bar moves
@@ -360,7 +360,7 @@ def to_iphone_files(files: list[dict], device: str) -> dict:
 def steps(to: str) -> list[dict]:
     if to == "iphone-files":
         return [{"id": i, "title": t} for i, t in (("check", "Check your game files"), ("games", "Copy the game to your iPhone"), ("finish", "Finish"))]
-    names = [("check", "Check your game files"), ("tools", "Get the build tools"), ("engine-mac", "Build the engine")]
+    names = [("check", "Check your game files"), ("tools", "Get the build tools"), ("engine-own", "Build the engine")]
     if to == "android":
         names.insert(2, ("android-tools", "Get Android's build tools"))
         names.append(("engine-android", "Build the engine for Android"))
@@ -374,8 +374,6 @@ def steps(to: str) -> list[dict]:
         names.append(("games", "Add your game files"))
     if to != "ipa":
         names.append(("finish", "Finish"))
-    if WINDOWS:                                        # Godot only needs a copy of the engine for itself on a Mac
-        names = [n for n in names if n[0] != "engine-mac"]
     return [{"id": i, "title": t} for i, t in names]
 
 
@@ -406,15 +404,15 @@ def run(a) -> dict:
         return to_iphone_files(files, a.device)
     tell("step", id="tools")
     android = a.to == "android" and not (TOOLS / "ndk/android-ndk-r28c").exists()
-    room(out, ((4 if (TOOLS / "godot").exists() else 8) + (4 if android else 0)) * GB, "Building the app")
+    room(out, ((4 if (TOOLS / "godot").exists() else 8) + (4 if android else 0) + (2 if WINDOWS and not (TOOLS / "llvm").exists() else 0)) * GB, "Building the app")
     build_tools()
     setup()
+    setup_llvm()
     if a.to == "android":
         tell("step", id="android-tools")
         setup_android()
-    if not WINDOWS:
-        tell("step", id="engine-mac")
-        engine("macos", out)
+    tell("step", id="engine-own")
+    engine("windows" if WINDOWS else "macos", out)    # Godot loads it to make any of the apps
     if a.to == "android":
         tell("step", id="engine-android")
         engine("android", out)

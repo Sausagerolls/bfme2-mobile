@@ -90,7 +90,8 @@ def space_need(workspace: Path, goal: str) -> dict:
     if goal == "iphone":
         least = 1
     else:
-        least = (4 if (workspace / "toolchain/godot").exists() else 8) + (0 if (workspace / "toolchain/ndk/android-ndk-r28c").exists() else 4)
+        least = (4 if (workspace / "toolchain/godot").exists() else 8) + (0 if (workspace / "toolchain/ndk/android-ndk-r28c").exists() else 4) \
+            + (0 if (workspace / "toolchain/llvm").exists() else 2)
     if have >= least:
         return need("Free space on this PC", f"{have} GB free", OK)
     return need("Free space on this PC", f"This needs {least} GB and there is {have} GB. Free some space first.", button="Open Storage", action="storage")

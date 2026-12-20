@@ -57,9 +57,9 @@ jobs:
           from pathlib import Path
           from bfmeport.app import build_android
           from bfmeport.convert import build_tools, engine
-          from bfmeport.tools import setup, setup_android, setup_git
+          from bfmeport.tools import setup, setup_android, setup_git, setup_llvm
           out = Path("out").resolve(); out.mkdir(exist_ok=True)
-          setup_git(); build_tools(); setup(); setup_android(); engine("android", out); print(build_android(out))
+          setup_git(); build_tools(); setup(); setup_llvm(); engine("windows", out); setup_android(); engine("android", out); print(build_android(out))
           '@ | Set-Content build.py
           & $py -u build.py
           if ($LASTEXITCODE) { exit 1 }

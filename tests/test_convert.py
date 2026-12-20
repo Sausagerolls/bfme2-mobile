@@ -178,7 +178,7 @@ class Plan(unittest.TestCase):
         self.assertIn("install", [s["id"] for s in steps("iphone")])
         self.assertNotIn("engine-ios", [s["id"] for s in steps("mac")])
         android = [s["id"] for s in steps("android")]
-        self.assertEqual(android, ["check", "tools", "android-tools", *([] if sys.platform == "win32" else ["engine-mac"]), "engine-android", "app", "install", "games", "finish"])
+        self.assertEqual(android, ["check", "tools", "android-tools", "engine-own", "engine-android", "app", "install", "games", "finish"])
 
     def test_apples_messages_become_advice(self):
         self.assertIn("Settings > Accounts", explain("x\nerror: No Account for Team \"ABC\"."))

@@ -12,7 +12,7 @@ from pathlib import Path
 from .engine import BIN, IOS_MINIMUM, OUTPUT
 from .errors import BuildError
 from .scripts import make_loadable
-from .tools import MAC, OPENBFME, ROOT, TOOLS, godot, write_lf
+from .tools import MAC, OPENBFME, ROOT, TOOLS, WINDOWS, godot, write_lf
 
 SOURCE = OPENBFME / "godot"
 PACKAGE = "org.bfmeport.phone"
@@ -217,6 +217,7 @@ def game_files(names) -> list[str]:
 def build_android(out: Path, emulator: bool = False, play: bool = False) -> dict:
     """play: an app that plays itself with touches and saves pictures in its own storage, for testing"""
     need("android")
+    need("windows" if WINDOWS else "macos")   # Godot loads this copy to read the project while exporting
     out = out.resolve()
     project, apk, log = assemble(
         out / "app-android", "android-emulator" if emulator else "android",

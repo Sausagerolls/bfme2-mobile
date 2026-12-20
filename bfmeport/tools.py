@@ -44,6 +44,9 @@ WINDOWS_ANDROID_TOOLS = (
     ("jdk/jdk-17", "jdk-17.0.21.1+2", JDK + "OpenJDK17U-jdk_x64_windows_hotspot_17.0.21.1_2.zip", "eafba0944f777abdc74d5aad16049c9b5a1275b6ce99e2939ba9f7f3e6f08c87"),
     ("ndk/android-ndk-r28c", "android-ndk-r28c", ANDROID + "android-ndk-r28c-windows.zip", "6bec98ac2354d8a919760889a1a41d020132e5e8cfa1b1fe51610a72c36a466b"),
 )
+# builds the copy of the engine that Godot itself loads on a PC; the version OpenBFME is tested with
+WINDOWS_LLVM = ("llvm", "llvm-mingw-20261006-ucrt-x86_64", "https://github.com/mstorsjo/llvm-mingw/releases/download/20261006/llvm-mingw-20261006-ucrt-x86_64.zip",
+                "317492c456aa27ee607a5919f1d2d38dcdc1112516a24d0bf4b00d078f52d17a")
 # Git for a Windows PC that has none: it fetches OpenBFME
 WINDOWS_GIT = ("git", "", "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-64-bit.zip",
                "e9a9cad9be796c049d2bf709aadb728d85615011675b8e0c67548bda66f30d28")
@@ -130,6 +133,11 @@ def setup_git() -> None:
     if not shutil.which("git"):
         fetch_tools((WINDOWS_GIT,))
         os.environ["PATH"] = f"{TOOLS / 'git/cmd'}{os.pathsep}{os.environ['PATH']}"
+
+
+def setup_llvm() -> None:
+    if WINDOWS:
+        fetch_tools((WINDOWS_LLVM,))
 
 
 def setup_android() -> None:

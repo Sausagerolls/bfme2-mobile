@@ -50,7 +50,7 @@ What it makes contains your game files, so do not share it. The rest of this pag
 The same idea for a PC with 64-bit Windows 10 or 11. It finds your installed games, checks what is missing and says what to do next.
 It is new: GitHub opens it and builds the Android app with it on a real Windows, but nobody has yet used it with a phone.
 
-- **Android:** everything happens on the PC. It needs 12 GB free the first time, and fetches Google's tools (about 1.1 GB) once you
+- **Android:** everything happens on the PC. It needs 14 GB free the first time, and fetches Google's tools (about 1.1 GB) once you
   accept their licence
 - **iPhone:** Apple only allows the app to be built on a Mac, so one at GitHub does it. The converter shows the way, then copies
   the game files
@@ -216,6 +216,7 @@ By hand on Windows, without the converter, it needs the Android NDK r28c in `too
 build-tools 36, platform 36) in `toolchain/sdk` and a JDK 17 in `toolchain/jdk`.
 
     python -m bfmeport phone            # prepare your game files
+    python -m bfmeport engine windows   # Godot needs this copy; with llvm-mingw in toolchain/llvm
     python -m bfmeport engine android
     python -m bfmeport app android
 
