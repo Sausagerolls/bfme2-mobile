@@ -182,17 +182,23 @@ def setup() -> dict:
     home = TOOLS / "godot"
     home.mkdir(parents=True, exist_ok=True)
     (home / "_sc_").touch()  # keeps Godot's settings inside this folder
-    editor = download(*EDITORS[platform.system()])
-    if MAC:
-        if not (home / "Godot.app").exists():
+    program = home / ("Godot.app/Contents/MacOS/Godot" if MAC else f"Godot_v{VERSION}-stable_win64_console.exe")
+    if not program.exists():
+        editor = download(*EDITORS[platform.system()])
+        if MAC:
+            shutil.rmtree(home / "Godot.app", ignore_errors=True)
             subprocess.run(["ditto", "-x", "-k", editor, home], check=True)  # keeps permissions and the signature
-    else:
-        zipfile.ZipFile(editor).extractall(home)
+        else:
+            with zipfile.ZipFile(editor) as z:
+                z.extractall(home)
+        editor.unlink()                     # unpacked: the download is not needed again
     folder = home / "editor_data/export_templates" / f"{VERSION}.stable"
     wanted = ("version.txt", "ios.zip", "macos.zip", "android_debug.apk", "android_release.apk")
     if not all((folder / n).exists() for n in wanted):
         folder.mkdir(parents=True, exist_ok=True)
-        with zipfile.ZipFile(download(*TEMPLATES)) as z:
+        templates = download(*TEMPLATES)
+        with zipfile.ZipFile(templates) as z:
             for n in wanted:
                 (folder / n).write_bytes(z.read("templates/" + n))
+        templates.unlink()
     return {"openbfme": OPENBFME_COMMIT, "godot": str(godot())}

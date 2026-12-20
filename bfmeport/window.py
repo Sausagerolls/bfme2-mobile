@@ -37,7 +37,7 @@ def need(title: str, detail: str, state: str = MISSING, button: str = "", action
 def android_needs(accepted: bool, phone: dict | None, problem: str = "", getting: bool = False) -> list[dict]:
     tools = "Google's Android tools"
     if not accepted:
-        return [need(tools, "Free, about 1.1 GB, fetched by this converter. Google asks you to accept its licence first.", button="Review…", action="licence")]
+        return [need(tools, "Free, fetched by this converter: with the build, about 9 GB in its own folder. Google asks you to accept its licence first.", button="Review…", action="licence")]
     if getting:
         return [need(tools, "Fetching the part that finds your phone…")]
     if problem:
@@ -400,6 +400,13 @@ class Window:
         ttk.Button(row, text="Read it", command=lambda: webbrowser.open("https://developer.android.com/studio/terms")).pack(side="left")
         ttk.Button(row, text="Cancel", command=box.destroy).pack(side="right")
         ttk.Button(row, text="Accept", command=accept).pack(side="right", padx=8)
+        # Windows puts a new window in the corner of the screen, unfocused: put it over ours
+        box.update_idletasks()
+        x = self.root.winfo_rootx() + (self.root.winfo_width() - box.winfo_reqwidth()) // 2
+        y = self.root.winfo_rooty() + (self.root.winfo_height() - box.winfo_reqheight()) // 3
+        box.geometry(f"+{max(x, 0)}+{max(y, 0)}")
+        box.lift()
+        box.focus_force()
         box.grab_set()
 
     # -- working
