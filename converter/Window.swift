@@ -308,6 +308,9 @@ struct Finished: View {
             } else if let date {
                 out.append(("calendar", "The app opens until \(date). Before then, plug the phone in and press Install here again: it is quick, and your saved games stay."))
             }
+            if model.result["icloud"] as? Bool == true {
+                out.append(("icloud", "Saved games are shared through iCloud with your other iPhones and iPads that have the game installed from this Mac, when they are signed in to the same iCloud account."))
+            }
             if model.result["kit"] != nil {
                 out.append(("pc", "To renew it from a Windows PC instead, take the folder \u{201C}BFME II renewal\u{201D} from Downloads. It holds the app without the game, and how to install it again with the same Apple Account."))
             }

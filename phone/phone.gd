@@ -4,6 +4,7 @@ extends Node
 const TouchInput := preload("touch_input.gd")
 const TouchDock := preload("touch_dock.gd")
 const LeftOff := preload("left_off.gd")
+const CloudSaves := preload("cloud_saves.gd")
 const BOX_BUTTON_MM := 8.0
 const ANDROID_FOLDER := "/storage/emulated/0/Android/data/org.bfmeport.phone/files/game"
 
@@ -36,6 +37,7 @@ static func _use(folder: String) -> void:
 
 var _touch: Node = null
 var _left_off: Node = null
+var _cloud: Node = null
 
 
 func _enter_tree() -> void:
@@ -83,6 +85,9 @@ func _enter_tree() -> void:
 	if on_phone:
 		_left_off = LeftOff.new()
 		add_child(_left_off)
+	if OS.has_feature("ios"):
+		_cloud = CloudSaves.new()
+		add_child(_cloud)
 		_no_crash_notice.call_deferred()
 
 
@@ -133,11 +138,15 @@ func _notification(what: int) -> void:
 		_touch.back()
 	elif what == NOTIFICATION_APPLICATION_PAUSED and _left_off != null:
 		_left_off.keep()
+		if _cloud != null:
+			_cloud.soon()                         # send saves made since the last look, while iOS still lets the app run
 		if _find_hud() != null and _find_menu() == null and _touch != null:
 			_touch.back()                         # a call or another app: the battle waits at the pause menu
 
 
 	elif what == NOTIFICATION_APPLICATION_RESUMED:
+		if _cloud != null:
+			_cloud.soon()                         # saves made on the other device meanwhile
 		await get_tree().create_timer(3.0).timeout
 		print("PHONE back in the app; sound last mixed %d ms ago, master muted %s" % [AudioServer.get_time_since_last_mix() * 1000.0, AudioServer.is_bus_mute(0)])
 

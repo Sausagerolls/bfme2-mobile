@@ -319,7 +319,8 @@ def to_iphone(files: list[dict], out: Path, device: str, team: str, bundle: str)
         raise BuildError(f"{len(lost)} game files did not reach the phone. Keep it unlocked and plugged in, then try again: only those are sent")
     opened = subprocess.run(["xcrun", "devicectl", "device", "process", "launch", "--device", device, bundle], capture_output=True, text=True)
     untrusted = "trust" in (opened.stderr + opened.stdout).lower()
-    result = {"opened": opened.returncode == 0, "trust": untrusted, "copied": len(missing), "bundle": bundle}
+    from .app import has_icloud
+    result = {"opened": opened.returncode == 0, "trust": untrusted, "copied": len(missing), "bundle": bundle, "icloud": has_icloud(app)}
     until = expiry(app)
     if until:
         result["until"] = until.date().isoformat()

@@ -5,6 +5,7 @@ const Gestures := preload("../touch_gestures.gd")
 const TouchInput := preload("../touch_input.gd")
 const TouchDock := preload("../touch_dock.gd")
 const Menu := preload("../touch_menu.gd")
+const CloudSaves := preload("../cloud_saves.gd")
 var failed := 0
 var checks := 0
 
@@ -244,8 +245,61 @@ func _nodes() -> void:
 	var joined: Array = TouchDock.with_ring([{"id": "arc"}], {"Train": true}, ring, Vector2(1560, 720))
 	check("a building's menu joins the large buttons, once each, with the way back first", joined.map(func(i): return i.id), ["ring.Back", "arc", "ring.Upgrade"])
 	check("a large button gives way to one over a building", [TouchDock.covers(Vector2(100, 100), 90.0, Rect2(120, 60, 60, 60)), TouchDock.covers(Vector2(100, 100), 90.0, Rect2(220, 60, 60, 60))], [true, false])
+	_cloud()
 	print("%d checks, %d failed" % [checks, failed])
 	quit(1 if failed else 0)
+
+
+## Two devices sharing saved games through one iCloud folder, all on this computer.
+func _cloud() -> void:
+	var root := OS.get_temp_dir().path_join("bfme-cloud-test-%d" % Time.get_ticks_usec())
+	var cloud := root.path_join("cloud")
+	DirAccess.make_dir_recursive_absolute(cloud)
+	var devices: Array = []
+	for n in ["iphone", "ipad"]:
+		var d: Node = CloudSaves.new()
+		d.local = root.path_join(n)
+		d.cloud = cloud
+		d.set("_record", root.path_join(n + ".json"))
+		DirAccess.make_dir_recursive_absolute(d.local)
+		devices.append(d)
+	var phone: Node = devices[0]
+	var pad: Node = devices[1]
+	var write := func(d: Node, name: String, text: String) -> void:
+		var f := FileAccess.open(d.local.path_join(name), FileAccess.WRITE)
+		f.store_string(text)
+		f.close()
+	var read := func(d: Node, name: String) -> String: return FileAccess.get_file_as_string(d.local.path_join(name))
+	var listed := func(d: Node) -> Array:
+		var names := Array(DirAccess.get_files_at(d.local))
+		names.sort()
+		return names
+	# files written "just now" wait a few seconds: let the test's files count as settled
+	for d in devices: d.settled_ms = 0
+
+	write.call(phone, "Rohan.obfmesave", "one")
+	phone._share(); pad._share()
+	check("a save made on the phone reaches the iPad", read.call(pad, "Rohan.obfmesave"), "one")
+
+	write.call(pad, "Rohan.obfmesave", "two")
+	pad._share(); phone._share()
+	check("a change on the iPad reaches the phone", read.call(phone, "Rohan.obfmesave"), "two")
+
+	DirAccess.remove_absolute(phone.local.path_join("Rohan.obfmesave"))
+	phone._share(); pad._share()
+	check("a save deleted on one device goes on the other", listed.call(pad), [])
+
+	write.call(phone, "Gondor.obfmesave", "phone's")
+	write.call(pad, "Gondor.obfmesave", "iPad's")
+	phone._share(); pad._share(); phone._share()
+	check("both changed: the iPad keeps both", [read.call(pad, "Gondor.obfmesave"), read.call(pad, "Gondor (other device).obfmesave")], ["iPad's", "phone's"])
+	pad._share(); phone._share()
+	check("and so does the phone, in the end", listed.call(phone), ["Gondor (other device).obfmesave", "Gondor.obfmesave"])
+
+	FileAccess.open(cloud.path_join(".Isengard.obfmesave.icloud"), FileAccess.WRITE).close()
+	pad._share()
+	check("a save iCloud has not brought yet is left for next time", listed.call(pad).has("Isengard.obfmesave"), false)
+	for d in devices: d.free()
 
 
 func _send(i: int, at: Vector2, down: bool) -> void:

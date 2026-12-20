@@ -263,15 +263,34 @@ def build_ios(out: Path, team: str, bundle: str) -> dict:
     return {"xcode_project": str(folder / "bfme.xcodeproj")}
 
 
+def icloud_wishes(bundle: str) -> dict:
+    """What the app asks for to keep files in its own iCloud container."""
+    container = f"iCloud.{bundle}"
+    return {"com.apple.developer.icloud-container-identifiers": [container], "com.apple.developer.icloud-services": ["CloudDocuments"],
+            "com.apple.developer.ubiquity-container-identifiers": [container]}
+
+
+def has_icloud(app: Path) -> bool:
+    """Whether the signed app may use iCloud."""
+    p = subprocess.run(["codesign", "-d", "--entitlements", "-", "--xml", app], capture_output=True)
+    return b"ubiquity-container-identifiers" in p.stdout
+
+
 def build_ios_app(out: Path, team: str = "", bundle: str = PACKAGE, device: str = "") -> Path:
     """Compile the Xcode project: signed for one device with the player's own account (a free one will do), or unsigned for an
     installer that signs the app itself."""
     out = out.resolve()
     build_ios(out, team or "ABCDE12345", bundle)
     wishes = out / "xcode/bfme/bfme.entitlements"
+    if team:
+        # iCloud, for saved games shared between the player's devices (phone/cloud_saves.gd). A paid account gets it, and
+        # Xcode makes the container; a free account cannot have iCloud, and the app is built without it
+        asked = plistlib.loads(wishes.read_bytes())
+        asked.update(ICLOUD(bundle))
+        wishes.write_bytes(plistlib.dumps(asked))
     data = out / ("dd-signed" if team else "dd-unsigned")
     where = [f"id={device}", "-allowProvisioningUpdates", "-allowProvisioningDeviceRegistration"] if team else ["generic/platform=iOS", "CODE_SIGNING_ALLOWED=NO"]
-    for last in (False, True):
+    for _ in range(3):
         p = subprocess.run(["xcodebuild", "-project", out / "xcode/bfme.xcodeproj", "-scheme", "bfme", "-configuration", "Debug",
                             "-derivedDataPath", data, "-destination", *where, "build"],
                            capture_output=True, text=True, encoding="utf-8", errors="replace")
@@ -279,9 +298,16 @@ def build_ios_app(out: Path, team: str = "", bundle: str = PACKAGE, device: str 
         (out / "xcodebuild.log").write_text(text, encoding="utf-8")
         if not p.returncode:
             break
-        if not last and team and re.search("increased.memory", text, re.I):
-            wishes.write_bytes(plistlib.dumps({}))     # an account that may not ask for more memory: do without
-            continue
+        asked = plistlib.loads(wishes.read_bytes())
+        if team and re.search(r"icloud|ubiquity", text, re.I) and any(k in asked for k in ICLOUD(bundle)):
+            for k in ICLOUD(bundle):              # an account that may not have iCloud: do without
+                asked.pop(k, None)
+        elif team and re.search("increased.memory", text, re.I) and asked.pop("com.apple.developer.kernel.increased-memory-limit", None) is not None:
+            pass                                  # an account that may not ask for more memory: do without
+        else:
+            raise BuildError(explain(text))
+        wishes.write_bytes(plistlib.dumps(asked))
+    else:
         raise BuildError(explain(text))
     app = data / "Build/Products/Debug-iphoneos/bfme.app"
     if not team:

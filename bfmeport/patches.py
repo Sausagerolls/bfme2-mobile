@@ -63,6 +63,61 @@ struct WatchApp
 #endif
 """
 
+# iCloud, for saved games shared between the player's iPhone and iPad (phone/cloud_saves.gd). Only an app signed by a paid
+# developer account can have an iCloud container: without one, no folder is answered and the phone shares nothing.
+IOS_CLOUD = """#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+#include <objc/message.h>
+#include <objc/runtime.h>
+extern "C" void *objc_autoreleasePoolPush(void);
+extern "C" void objc_autoreleasePoolPop(void *);
+#endif
+namespace
+{
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+id phoneFiles()
+{
+	return ((id(*)(Class, SEL))objc_msgSend)(objc_getClass("NSFileManager"), sel_registerName("defaultManager"));
+}
+#endif
+
+// the app's iCloud container, or "": may wait for iCloud, so call it away from the main thread
+godot::String phoneCloudFolder()
+{
+	godot::String out;
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+	void *pool = objc_autoreleasePoolPush();
+	id url = ((id(*)(id, SEL, id))objc_msgSend)(phoneFiles(), sel_registerName("URLForUbiquityContainerIdentifier:"), nullptr);
+	if (url)
+	{
+		id path = ((id(*)(id, SEL))objc_msgSend)(url, sel_registerName("path"));
+		const char *text = path ? ((const char *(*)(id, SEL))objc_msgSend)(path, sel_registerName("UTF8String")) : nullptr;
+		if (text)
+			out = godot::String::utf8(text);
+	}
+	objc_autoreleasePoolPop(pool);
+#endif
+	return out;
+}
+
+// ask iCloud to bring a file it has only named to this device
+bool phoneCloudFetch(const godot::String &path)
+{
+	bool ok = false;
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+	void *pool = objc_autoreleasePoolPush();
+	const godot::CharString name = path.utf8();
+	id text = ((id(*)(Class, SEL, const char *))objc_msgSend)(objc_getClass("NSString"), sel_registerName("stringWithUTF8String:"), name.get_data());
+	id url = ((id(*)(Class, SEL, id))objc_msgSend)(objc_getClass("NSURL"), sel_registerName("fileURLWithPath:"), text);
+	ok = ((BOOL(*)(id, SEL, id, id *))objc_msgSend)(phoneFiles(), sel_registerName("startDownloadingUbiquitousItemAtURL:error:"), url, nullptr);
+	objc_autoreleasePoolPop(pool);
+#endif
+	return ok;
+}
+} // namespace
+"""
 # The converter packs each video once, for both games, outside the game folders (BFME_VIDEOS).
 PATCHES = {
     "GameClient/VideoPlayer.cpp": [
@@ -70,7 +125,14 @@ PATCHES = {
          '	gameDir("Data\\\\Movies\\\\");\n	if (const char *videos = std::getenv("BFME_VIDEOS"); videos && *videos)\n		dirs.push_back({ videos, "" });\n'),
         ("#include <cstddef>\n", "#include <cstddef>\n#include <cstdlib>\n"),
     ],
-    "GodotDevice/GodotAptPlayer.cpp": [(f"toNative(rotwkInstall), {DATA}", f"toNative(rotwkInstall), {PHONE_DATA}")],
+    "GodotDevice/GodotAptPlayer.cpp": [
+        (f"toNative(rotwkInstall), {DATA}", f"toNative(rotwkInstall), {PHONE_DATA}"),
+        ('#include "GameClient/UserDataFolder.h"\n', '#include "GameClient/UserDataFolder.h"\n' + IOS_CLOUD),
+        ('	ClassDB::bind_method(D_METHOD("create_a_hero_save_folder", "rotwk_install"), &AptMenuPlayer::create_a_hero_save_folder); // lane CAH-2\n',
+         '	ClassDB::bind_method(D_METHOD("create_a_hero_save_folder", "rotwk_install"), &AptMenuPlayer::create_a_hero_save_folder); // lane CAH-2\n'
+         '	ClassDB::bind_static_method("AptMenuPlayer", D_METHOD("phone_cloud_folder"), &phoneCloudFolder);\n'
+         '	ClassDB::bind_static_method("AptMenuPlayer", D_METHOD("phone_cloud_fetch", "path"), &phoneCloudFetch);\n'),
+    ],
     "GodotDevice/GodotRetailFileSystem.cpp": [
         (f"userDataFolderOfInstall(rotwkRoot, {DATA}", f"userDataFolderOfInstall(rotwkRoot, {PHONE_DATA}"),
         (f"userDataFolder({DATA}", f"userDataFolder({PHONE_DATA}"),
