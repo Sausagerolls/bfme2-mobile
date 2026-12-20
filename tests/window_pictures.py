@@ -50,7 +50,7 @@ def main(folder: Path) -> None:
     shot("3-android-ready")
     state("iphone", [{**IPHONE, "app": ""}])
     shot("4-iphone-no-app")
-    state("iphone", [{**IPHONE, "developer_mode": False}])
+    state("iphone", [{**IPHONE, "developer_mode": False, "until": "2026-12-27"}])
     shot("5-iphone-ready")
     if any(n["state"] == window.MISSING for n in w.needs) or not w.ready():
         problems.append("a ready iPhone is not accepted")

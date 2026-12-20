@@ -223,11 +223,13 @@ def pack(ipa, app: Path) -> None:
                 ipa.add(f"Payload/{app.name}/{p.relative_to(app).as_posix()}", f, 0o755 if os.access(p, os.X_OK) else 0o644)
 
 
-def empty_ipa(out: Path) -> dict:
+def empty_ipa(out: Path, bundle: str = "", final: Path | None = None) -> dict:
     """The iPhone app without any game files, for an installer that signs it: what GitHub builds for players with a Windows PC."""
     from .app import game_files
     from .ipa import Ipa
-    app, final = build_ios_app(out), out / "bfme-iphone.ipa"
+    from .app import PACKAGE
+    app, final = build_ios_app(out, bundle=bundle or PACKAGE), final or out / "bfme-iphone.ipa"
+    final.parent.mkdir(parents=True, exist_ok=True)
     found = game_files(p.relative_to(app).as_posix() for p in app.rglob("*"))
     if found:
         raise BuildError("\n".join(found))
@@ -317,7 +319,70 @@ def to_iphone(files: list[dict], out: Path, device: str, team: str, bundle: str)
         raise BuildError(f"{len(lost)} game files did not reach the phone. Keep it unlocked and plugged in, then try again: only those are sent")
     opened = subprocess.run(["xcrun", "devicectl", "device", "process", "launch", "--device", device, bundle], capture_output=True, text=True)
     untrusted = "trust" in (opened.stderr + opened.stdout).lower()
-    return {"opened": opened.returncode == 0, "trust": untrusted, "copied": len(missing)}
+    result = {"opened": opened.returncode == 0, "trust": untrusted, "copied": len(missing), "bundle": bundle}
+    until = expiry(app)
+    if until:
+        result["until"] = until.date().isoformat()
+    try:                                             # a help for later: the install itself is done
+        result["kit"] = renewal_kit(out, bundle, until, Path.home() / "Downloads" / "BFME II renewal")
+    except (BuildError, OSError) as e:
+        print(f"the renewal kit was not made: {e}", flush=True)
+    return result
+
+
+def expiry(app: Path):
+    """When the phone stops opening the signed app: the end of its profile, or of the certificate that signed it."""
+    import datetime
+    import plistlib
+    dates = []
+    p = subprocess.run(["security", "cms", "-D", "-i", app / "embedded.mobileprovision"], capture_output=True)
+    if not p.returncode:
+        dates.append(plistlib.loads(p.stdout)["ExpirationDate"].replace(tzinfo=datetime.timezone.utc))
+    with tempfile.TemporaryDirectory() as t:
+        subprocess.run(["codesign", "-d", f"--extract-certificates={t}/c", app], capture_output=True)
+        p = subprocess.run(["openssl", "x509", "-inform", "der", "-in", f"{t}/c0", "-noout", "-enddate"], capture_output=True, text=True)
+        if not p.returncode:
+            dates.append(datetime.datetime.strptime(p.stdout.strip().split("=", 1)[1].replace("  ", " "), "%b %d %H:%M:%S %Y %Z")
+                         .replace(tzinfo=datetime.timezone.utc))
+    return min(dates) if dates else None
+
+
+RENEW = """How to renew BFME II on your iPhone
+
+The app on the phone has the identifier {bundle}.
+{until}
+When Apple stops it from opening, the app, its game files and your saved games stay on the phone.
+Renewing installs the app again over itself. Never delete the app to renew it: that deletes the game
+files and the saved games too.
+
+On a Mac: open BFME Converter, plug the phone in and press Install. Use the same Apple Account.
+
+On a Windows PC:
+1. Install iTunes and iCloud from Apple's website (not the Microsoft Store), and Sideloadly
+   from sideloadly.io.
+2. Plug the phone in, unlock it, and drop "BFME II.ipa" from this folder onto Sideloadly.
+3. Sign in with the same Apple Account as before.
+4. In Sideloadly's advanced options, make sure the bundle ID is exactly {bundle}
+   If it differs, Sideloadly installs a second, empty app beside yours.
+5. Press Start.
+
+BFME Converter for Windows shows the identifier and the date too, and can copy the game files
+again if they are ever missing.
+
+If a second BFME II appears without your game, delete that one only.
+With a free Apple Account, the app works for 7 days after each renewal, and at most 3 apps
+installed this way can be on the phone at once.
+"""
+
+
+def renewal_kit(out: Path, bundle: str, until, folder: Path) -> str:
+    """The app without game files and how to install it again: to take to a Windows PC."""
+    tell("step", id="kit")
+    empty_ipa(out, bundle, folder / "BFME II.ipa")
+    when = f"This copy works until {until:%d %B %Y}. Renew it before then, or when it stops opening." if until else ""
+    write = (folder / "How to renew BFME II.txt")
+    write.write_text(RENEW.format(bundle=bundle, until=when), encoding="utf-8")
+    return str(folder)
 
 
 def to_android(files: list[dict], out: Path, serial: str) -> dict:
@@ -374,6 +439,8 @@ def steps(to: str) -> list[dict]:
         names.append(("games", "Add your game files"))
     if to != "ipa":
         names.append(("finish", "Finish"))
+    if to == "iphone":
+        names.append(("kit", "Save a copy for renewing from Windows"))
     return [{"id": i, "title": t} for i, t in names]
 
 

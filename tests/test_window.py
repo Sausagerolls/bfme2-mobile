@@ -5,7 +5,7 @@ from pathlib import Path
 
 from bfmeport import window
 from bfmeport.errors import BuildError
-from bfmeport.iphone_files import FOLDER, our_app, send
+from bfmeport.iphone_files import FOLDER, latest, our_app, send
 
 ANDROID = {"id": "S1", "state": "device", "name": "Samsung S23", "system": "15", "api": 35, "arm64": True, "free": 20 * window.GB, "installed": False}
 IPHONE = {"id": "I1", "state": "device", "name": "iPhone", "system": "26.1", "free": 20 * window.GB, "app": "a.b", "developer_mode": True}
@@ -32,10 +32,15 @@ class Needs(unittest.TestCase):
             return missing(window.iphone_needs({**IPHONE, **change}))
         self.assertEqual(ask(), [])
         self.assertEqual(ask(developer_mode=False), [])
-        self.assertEqual(ask(app=""), ["1. Build your app", "2. Put it on the phone"])
+        self.assertEqual(ask(app=""), ["1. Get the app", "2. Put it on the phone"])
         self.assertEqual(ask(state="untrusted"), ["Trust this PC"])
         self.assertEqual(ask(system="15.8"), ["A newer iOS"])
         self.assertEqual(window.iphone_needs(None, "no driver")[0]["action"], "itunes")
+        today = window.date(2027, 1, 10)
+        renewal = window.iphone_needs({**IPHONE, "until": "2027-01-12"}, today=today)[-1]
+        self.assertEqual((renewal["title"], renewal["state"]), ("Renewal", window.ADVICE))
+        self.assertIn("exactly a.b", renewal["detail"])
+        self.assertEqual(missing(window.iphone_needs({**IPHONE, "until": "2027-01-09"}, today=today)), ["Renew the app"])
 
     def test_the_command_and_its_answer(self):
         self.assertEqual(window.command("iphone", ["C:/a b", "D:/c"], "I1")[3:], ["convert", "--to", "iphone-files", "--device", "I1", "--source", "C:/a b", "--source", "D:/c"])
@@ -96,6 +101,13 @@ class IPhone(unittest.TestCase):
         ours = {"CFBundleDisplayName": "BFME II", "CFBundleExecutable": "bfme"}
         self.assertEqual(our_app({"x.y": {"CFBundleDisplayName": "Mail"}, "org.bfmeport.phone.TEAM": ours}), "org.bfmeport.phone.TEAM")
         self.assertEqual(our_app({}), "")
+
+    def test_the_apps_own_profile_gives_its_date(self):
+        from datetime import datetime
+        def profile(app, day):
+            return {"Entitlements": {"application-identifier": "TEAM." + app}, "ExpirationDate": datetime(2027, 1, day)}
+        self.assertEqual(latest([profile("*", 30), profile("a.b", 3), profile("a.b", 9), profile("a.bc", 20)], "a.b"), "2027-01-09")
+        self.assertEqual(latest([profile("*", 30)], "a.b"), "")
 
 
 if __name__ == "__main__":

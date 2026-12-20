@@ -14,6 +14,7 @@ import subprocess
 import sys
 import threading
 import webbrowser
+from datetime import date
 from pathlib import Path
 
 PROJECT = Path(__file__).resolve().parent.parent
@@ -59,7 +60,7 @@ def android_needs(accepted: bool, phone: dict | None, problem: str = "", getting
     return out + [need(phone["name"], f"Android {phone['system']}, ready", OK)]
 
 
-def iphone_needs(phone: dict | None, problem: str = "") -> list[dict]:
+def iphone_needs(phone: dict | None, problem: str = "", today: date | None = None) -> list[dict]:
     if problem:
         return [need("Apple's phone driver", problem, button="Get iTunes", action="itunes")]
     out = [need("Apple's phone driver", "Installed", OK)]
@@ -74,12 +75,23 @@ def iphone_needs(phone: dict | None, problem: str = "") -> list[dict]:
     out.append(need(phone["name"], f"iOS {phone['system']}, connected", OK))
     if not phone["app"]:
         return out + [
-            need("1. Build your app", "Apple only allows this on a Mac, so one at GitHub does it, free. In your own fork: Actions > Build my iPhone app > Run workflow. "
+            need("1. Get the app", "Did someone install the game for you with a Mac? Use “BFME II.ipa” from the folder “BFME II renewal” it made, and skip to step 2. "
+                 "Otherwise: Apple only allows this on a Mac, so one at GitHub does it, free. In your own fork: Actions > Build my iPhone app > Run workflow. "
                  "After about half an hour, download bfme-iphone from the finished run and unzip it.", button="Open GitHub", action="fork"),
             need("2. Put it on the phone", "Install Sideloadly, with iTunes and iCloud from Apple's website. Drop bfme-iphone.ipa on it, enter your Apple Account and press Start. "
                  "This step ticks itself off.", button="Sideloadly", action="sideloadly"),
         ]
-    out.append(need("The app", "BFME II is on the phone", OK))
+    out.append(need("The app", f"BFME II is on the phone, as {phone['app']}", OK))
+    if phone.get("until"):
+        left = (date.fromisoformat(phone["until"]) - (today or date.today())).days
+        when = date.fromisoformat(phone["until"]).strftime("%d %B %Y").lstrip("0")
+        steps = (f"To renew: open Sideloadly, drop the same BFME II.ipa on it, sign in with the same Apple Account, and in its advanced options set the "
+                 f"bundle ID to exactly {phone['app']}. Then press Start. Never delete the app to renew it: that deletes the game files and saved games.")
+        if left < 0:
+            out.append(need("Renew the app", f"Apple stopped it opening on {when}. Your game files and saves are still there. " + steps, button="Sideloadly", action="sideloadly"))
+        else:
+            out.append(need("Renewal", f"The app opens until {when}" + (f", {left} days from now. " if left > 1 else ". Renew it soon. ") + steps,
+                            ADVICE, button="Sideloadly", action="sideloadly"))
     if not phone["developer_mode"]:
         out.append(need("Developer Mode", "The app will not open without it. On the phone: Settings > Privacy & Security > Developer Mode, at the bottom.", ADVICE))
     return out

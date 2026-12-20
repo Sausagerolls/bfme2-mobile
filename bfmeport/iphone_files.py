@@ -25,7 +25,7 @@ async def _describe(serial: str) -> dict:
     from pymobiledevice3.exceptions import PasswordRequiredError, PyMobileDevice3Exception
     from pymobiledevice3.lockdown import create_using_usbmux
     from pymobiledevice3.services.installation_proxy import InstallationProxyService
-    phone = {"id": serial, "state": "untrusted", "name": "iPhone", "system": "", "free": 0, "app": "", "developer_mode": False}
+    phone = {"id": serial, "state": "untrusted", "name": "iPhone", "system": "", "free": 0, "app": "", "until": "", "developer_mode": False}
     try:
         lock = await create_using_usbmux(serial=serial, pair_timeout=1)       # also makes the phone ask "Trust This Computer?"
     except PasswordRequiredError:
@@ -37,12 +37,40 @@ async def _describe(serial: str) -> dict:
                      free=(await lock.get_value("com.apple.disk_usage")).get("AmountDataAvailable", 0))
         async with InstallationProxyService(lockdown=lock) as service:
             phone["app"] = our_app(await service.get_apps("User"))
+        phone["until"] = await until(lock, phone["app"])
         phone["developer_mode"] = bool(await lock.get_value("com.apple.security.mac.amfi", "DeveloperModeStatus"))
     except (PyMobileDevice3Exception, OSError, AttributeError) as e:
         print(f"{type(e).__name__}: {e}", flush=True)                          # older systems have no Developer Mode to ask about
     finally:
         await lock.close()
     return phone
+
+
+async def until(lock, bundle: str) -> str:
+    """The day the app's profile ends, from the profiles the phone keeps."""
+    if not bundle:
+        return ""
+    from pymobiledevice3.services.misagent import MisagentService
+    async with MisagentService(lockdown=lock) as service:
+        profiles = [p.plist for p in await service.copy_all()]
+    return latest(profiles, bundle)
+
+
+def latest(profiles: list[dict], bundle: str) -> str:
+    """The app also stops with the certificate that signed it. Which of the profile's certificates that is cannot be seen from
+    here, so the newest is assumed: the newest profile and the newest certificate give the later, still honest, end."""
+    ends = []
+    for p in profiles:
+        if p.get("Entitlements", {}).get("application-identifier", "").partition(".")[2] == bundle:
+            certificates = [certificate_end(c) for c in p.get("DeveloperCertificates", [])]
+            ends.append(min([p["ExpirationDate"].replace(tzinfo=None), *([max(certificates)] if certificates else [])]))
+    return max(ends).date().isoformat() if ends else ""
+
+
+def certificate_end(der: bytes):
+    from cryptography import x509
+    certificate = x509.load_der_x509_certificate(der)
+    return getattr(certificate, "not_valid_after_utc", None) and certificate.not_valid_after_utc.replace(tzinfo=None) or certificate.not_valid_after
 
 
 def phones() -> list[dict]:

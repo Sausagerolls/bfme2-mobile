@@ -297,6 +297,10 @@ final class Model: ObservableObject {
         if let path = result["path"] as? String { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
     }
 
+    func revealKit() {
+        if let path = result["kit"] as? String { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
+    }
+
     func openResult() {
         if let path = result["path"] as? String { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
     }

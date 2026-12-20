@@ -161,7 +161,7 @@ class EmptyApp(unittest.TestCase):
             (app / "Frameworks").mkdir(parents=True)
             (app / "bfme").write_bytes(b"program")
             (app / "bfme").chmod(0o755)
-            with mock.patch("bfmeport.convert.build_ios_app", lambda out: app):
+            with mock.patch("bfmeport.convert.build_ios_app", lambda out, bundle="": app):
                 with zipfile.ZipFile(empty_ipa(Path(t))["ipa"]) as z:
                     self.assertEqual(z.namelist(), ["Payload/bfme.app/bfme"])
                 (app / "INI.big").write_bytes(INI)
@@ -175,7 +175,7 @@ class Plan(unittest.TestCase):
         self.assertEqual([[f["dst"] for f in b] for b in batches(files)], [["a/1"], ["a/2"], ["b/1", "b/2"]])
 
     def test_every_goal_has_its_steps(self):
-        self.assertIn("install", [s["id"] for s in steps("iphone")])
+        self.assertEqual([s["id"] for s in steps("iphone")][-3:], ["games", "finish", "kit"])
         self.assertNotIn("engine-ios", [s["id"] for s in steps("mac")])
         android = [s["id"] for s in steps("android")]
         self.assertEqual(android, ["check", "tools", "android-tools", "engine-own", "engine-android", "app", "install", "games", "finish"])

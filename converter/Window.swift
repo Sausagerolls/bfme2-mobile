@@ -274,6 +274,7 @@ struct Finished: View {
                 Spacer()
                 if !model.goal.installs { Button("Show in Finder") { model.reveal() }.buttonStyle(.borderedProminent) }
                 if model.goal == .mac { Button("Play") { model.openResult() } }
+                if model.goal == .iphone, model.result["kit"] != nil { Button("Show Renewal Copy") { model.revealKit() } }
             }
         }
         .padding(28)
@@ -300,8 +301,15 @@ struct Finished: View {
             } else {
                 out.append(("play", "Open BFME II on your phone. If it says the developer is not trusted, go to Settings > General > VPN & Device Management, tap your Apple Account and choose Trust."))
             }
+            let until = (model.result["until"] as? String).flatMap { try? Date($0, strategy: .iso8601.year().month().day()) }
+            let date = until.map { $0.formatted(date: .long, time: .omitted) }
             if model.team?.free ?? true {
-                out.append(("calendar", "With a free account, Apple stops the app from opening after 7 days. Plug the phone in and press Install here again: it is quick, and your saved games stay."))
+                out.append(("calendar", "With a free account, Apple stops the app from opening after 7 days\(date.map { ", on \($0)" } ?? ""). Plug the phone in and press Install here again: it is quick, and your saved games stay."))
+            } else if let date {
+                out.append(("calendar", "The app opens until \(date). Before then, plug the phone in and press Install here again: it is quick, and your saved games stay."))
+            }
+            if model.result["kit"] != nil {
+                out.append(("pc", "To renew it from a Windows PC instead, take the folder \u{201C}BFME II renewal\u{201D} from Downloads. It holds the app without the game, and how to install it again with the same Apple Account."))
             }
             out.append(("exclamationmark.triangle", "Do not delete the app to renew it. That would delete your saved games too."))
             return out
