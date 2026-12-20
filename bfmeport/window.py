@@ -195,9 +195,11 @@ class Window:
         # Tk sizes are in screen pixels, but fonts follow the Windows text scaling
         # (225% on a 4K screen), so every size here is scaled the same way
         self.scale = max(1.0, root.winfo_fpixels("1i") / 96)
-        width = min(self.px(760), int(root.winfo_screenwidth() * 0.9))
-        height = min(self.px(780), int(root.winfo_screenheight() * 0.85))
-        root.geometry(f"{width}x{height}")
+        # the size is of the inside of the window: its title bar and the taskbar need room too
+        left, top, free_width, free_height = work_area(root)
+        width = min(self.px(760), int(free_width * 0.9))
+        height = min(self.px(780), int(free_height * 0.9) - self.px(40))
+        root.geometry(f"{width}x{height}+{left + (free_width - width) // 2}+{top + max(0, (free_height - height - self.px(40)) // 2)}")
         root.minsize(min(self.px(640), width), min(self.px(560), height))
         root.protocol("WM_DELETE_WINDOW", self.close)
         icon = workspace / "phone/icon.png"
@@ -594,6 +596,15 @@ def end(job: subprocess.Popen | None) -> None:
 def awake(on: bool) -> None:
     if os.name == "nt":                                  # ES_CONTINUOUS, with ES_SYSTEM_REQUIRED while working
         ctypes.windll.kernel32.SetThreadExecutionState(0x80000001 if on else 0x80000000)
+
+
+def work_area(root) -> tuple[int, int, int, int]:
+    """Left, top, width and height of the main screen without the taskbar."""
+    if os.name == "nt":
+        r = (ctypes.c_long * 4)()
+        if ctypes.windll.user32.SystemParametersInfoW(48, 0, r, 0):   # SPI_GETWORKAREA
+            return r[0], r[1], r[2] - r[0], r[3] - r[1]
+    return 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
 
 
 def home() -> Path:

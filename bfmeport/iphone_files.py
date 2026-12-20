@@ -10,7 +10,7 @@ from .errors import BuildError
 
 FOLDER = "/Documents/game"
 BLOCK = 4 << 20
-ITUNES = "Windows cannot talk to iPhones yet. Install iTunes from Apple's website, then plug the phone in again"
+ITUNES = "Windows cannot talk to iPhones yet. Install iTunes from Apple's website, then plug the phone in again."
 
 
 def our_app(apps: dict) -> str:

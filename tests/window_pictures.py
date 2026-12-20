@@ -14,6 +14,9 @@ PLAN = [{"id": "check", "title": "Check your game files"}, {"id": "engine-androi
 
 def main(folder: Path) -> None:
     folder.mkdir(parents=True, exist_ok=True)
+    if sys.platform == "win32":                                   # as the converter does, so pictures match the screen
+        import ctypes
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)
     problems = []
     tkinter.Tk.report_callback_exception = lambda self, *e: problems.append(e)
     window.Window.look = lambda self: None                        # no real phones
@@ -79,6 +82,7 @@ def big_text(folder: Path) -> list:
     work = Path(tempfile.mkdtemp())
     (work / "phone").mkdir()
     w = window.Window(root, work)
+    root.attributes("-topmost", True)
     w.sources = [r"C:\BFME2", r"C:\RotWK"]
     w.goal.set("android")
     w.settings["android_licence"], w.phones, w.needs = True, [ANDROID], []
