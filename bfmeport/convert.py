@@ -1,4 +1,4 @@
-"""From the player's game files to something they can play: an app on their iPhone, an .ipa file, or a Mac app.
+"""From the player's game files to something they can play: an app on their iPhone or Android phone, an .ipa file, or a Mac app.
 
 Progress goes to standard output as lines that start with @@ and hold JSON; every other line is log text."""
 from __future__ import annotations
@@ -19,7 +19,7 @@ from types import SimpleNamespace
 from .app import NAME, build_ios_app, build_mac_app, explain, sign
 from .errors import BuildError, InstallError
 from .phone import GAMES, load_policy, on_disk, plan_files
-from .tools import ROOT, TOOLS, setup
+from .tools import ROOT, TOOLS, setup, setup_android
 
 GB = 1_000_000_000
 BATCH = 400_000_000           # bytes sent to the phone at a time, so the progress bar moves
@@ -290,13 +290,46 @@ def to_iphone(files: list[dict], out: Path, device: str, team: str, bundle: str)
     return {"opened": opened.returncode == 0, "trust": untrusted, "copied": len(missing)}
 
 
+def to_android(files: list[dict], out: Path, serial: str) -> dict:
+    from . import install_android as phone
+    from .app import PACKAGE, build_android
+    apk = build_android(out)["apk"]
+    tell("step", id="install")
+    phone.run(serial, "install", "-r", apk)
+    tell("step", id="games")
+    there = phone.on_phone(serial)
+    missing = [f for f in files if there.get(f["dst"]) != f["size"]]
+    progress = Progress(sum(f["size"] for f in missing) * 2)
+    if missing:
+        # each file is on the phone twice for a moment, on its way into the app's own storage
+        phone.room(serial, sum(f["size"] - max(there.get(f["dst"], 0), 0) for f in missing) + max(f["size"] for f in missing) + GB // 2)
+        phone.make_folders(serial, [f["dst"] for f in missing])
+    for f in missing:
+        with tempfile.TemporaryDirectory(dir=out) as t:
+            local = Path(t) / "file"
+            copy(f, local, progress)
+            phone.put(serial, local, f["dst"])
+            progress(f["size"])
+    tell("step", id="finish")
+    there = phone.on_phone(serial)
+    lost = [f["dst"] for f in files if there.get(f["dst"]) != f["size"]]
+    if lost:
+        raise BuildError(f"{len(lost)} game files did not reach the phone. Keep it plugged in, then try again: only those are sent")
+    opened = subprocess.run([phone.adb(), "-s", serial, "shell", "monkey", "-p", PACKAGE, "-c", "android.intent.category.LAUNCHER", "1"], capture_output=True, text=True)
+    return {"opened": opened.returncode == 0 and "aborted" not in opened.stdout, "copied": len(missing)}
+
+
 def steps(to: str) -> list[dict]:
     names = [("check", "Check your game files"), ("tools", "Get the build tools"), ("engine-mac", "Build the engine")]
-    if to != "mac":
+    if to == "android":
+        names.insert(2, ("android-tools", "Get Android's build tools"))
+        names.append(("engine-android", "Build the engine for Android"))
+    elif to != "mac":
         names.append(("engine-ios", "Build the engine for iPhone"))
     names.append(("app", "Build the app"))
-    if to == "iphone":
-        names += [("install", "Install the app on your iPhone"), ("games", "Copy the game to your iPhone")]
+    if to in ("iphone", "android"):
+        name = "iPhone" if to == "iphone" else "phone"
+        names += [("install", f"Install the app on your {name}"), ("games", f"Copy the game to your {name}")]
     else:
         names.append(("games", "Add your game files"))
     if to != "ipa":
@@ -311,6 +344,8 @@ def run(a) -> dict:
         raise BuildError("Choose a folder to save to")
     if a.to == "iphone" and not (a.device and a.team):
         raise BuildError("Choose an iPhone and an Apple Account")
+    if a.to == "android" and not a.device:
+        raise BuildError("Choose an Android phone")
     tell("plan", steps=steps(a.to))
     tell("step", id="check")
     from .tools import OPENBFME, fetch_engine
@@ -320,12 +355,19 @@ def run(a) -> dict:
     if a.to == "check":
         return {"files": len(files), "bytes": sum(f["size"] for f in files)}
     tell("step", id="tools")
-    room(out, (4 if (TOOLS / "godot").exists() else 8) * GB, "Building the app")
+    android = a.to == "android" and not (TOOLS / "ndk/android-ndk-r28c").exists()
+    room(out, ((4 if (TOOLS / "godot").exists() else 8) + (4 if android else 0)) * GB, "Building the app")
     build_tools()
     setup()
+    if a.to == "android":
+        tell("step", id="android-tools")
+        setup_android()
     tell("step", id="engine-mac")
     engine("macos", out)
-    if a.to != "mac":
+    if a.to == "android":
+        tell("step", id="engine-android")
+        engine("android", out)
+    elif a.to != "mac":
         tell("step", id="engine-ios")
         engine("ios", out)
     tell("step", id="app")
@@ -333,6 +375,8 @@ def run(a) -> dict:
         return to_mac(files, out, a.dest.resolve())
     if a.to == "ipa":
         return to_ipa(files, out, a.dest.resolve())
+    if a.to == "android":
+        return to_android(files, out, a.device)
     return to_iphone(files, out, a.device, a.team, a.bundle_id)
 
 

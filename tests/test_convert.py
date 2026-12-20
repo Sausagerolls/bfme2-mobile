@@ -1,15 +1,18 @@
 import hashlib
 import io
 import random
+import sys
 import tarfile
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
+from bfmeport import install_android
 from bfmeport.app import explain
-from bfmeport.convert import Checked, batches, find_games, steps
-from bfmeport.errors import InstallError
+from bfmeport.convert import Checked, batches, find_games, steps, to_android
+from bfmeport.errors import BuildError, InstallError
 from bfmeport.ipa import BLOCK, Ipa, TooLarge
 
 INI, RINI, VIDEO = b"one" * 50, b"two" * 70, b"film" * 9
@@ -90,6 +93,67 @@ class Archive(unittest.TestCase):
                 ipa.add("a", io.BytesIO(random.Random(2).randbytes(5000)))
 
 
+@unittest.skipUnless(sys.platform == "darwin", "the stand-in is written for a Mac")
+class FakePhone(unittest.TestCase):
+    """A stand-in for adb, which keeps the 'phone' in a folder."""
+
+    ADB = """#!/bin/sh
+[ "$1" = devices ] && { printf 'List of devices attached\\nS1\\tdevice\\nS2\\tunauthorized\\n'; exit 0; }
+shift 2
+case "$1 $2" in
+  "install -r") [ -f "$PHONE/other" ] && { echo 'Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: signatures]' >&2; exit 1; }; exit 0;;
+  "push "*) [ -f "$PHONE/lossy" ] && : > "$PHONE/drop" || cp "$2" "$PHONE/drop";;
+  *getprop*) printf 'samsung\\nSM-S911B\\n15\\n35\\narm64-v8a\\n/dev/x 100 50 20000000 1%% /data\\npackage:/a.apk\\n';;
+  *"df -k"*) echo "/dev/x 100 50 $(cat "$PHONE/free") 1% /data";;
+  *"find ."*) cd "$PHONE/files/game" 2>/dev/null && find . -type f -exec stat -f '%z %N' {} +; exit 0;;
+  *mkdir*) cd "$PHONE" && eval "$(echo "$2" | sed 's/run-as [^ ]*//')";;
+  *" cp "*) f=$(echo "$2" | sed "s/.*'\\(.*\\)'.*/\\1/"); cp "$PHONE/drop" "$PHONE/$f";;
+esac
+"""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        (self.root / "free").write_text("20000000")
+        tool = self.root / "adb"
+        tool.write_text(self.ADB)
+        tool.chmod(0o755)
+        for p in (mock.patch.object(install_android, "adb", lambda: tool), mock.patch.dict("os.environ", PHONE=str(self.root)),
+                  mock.patch("bfmeport.app.build_android", lambda out: {"apk": "x.apk"})):
+            p.start()
+            self.addCleanup(p.stop)
+        self.files = []
+        for name, data in (("bfme2/ini.big", INI), ("rotwk/data/a b.big", RINI), ("videos/intro.vp6", VIDEO)):
+            src = self.root / str(len(self.files))
+            src.write_bytes(data)
+            self.files.append({"src": src, "dst": name, "size": len(data), "md5": hashlib.md5(data).hexdigest(), "loose": False})
+
+    def test_phones_are_described(self):
+        ready, waiting = install_android.phones()
+        self.assertEqual((ready["name"], ready["api"], ready["arm64"], ready["installed"]), ("Samsung SM-S911B", 35, True, True))
+        self.assertEqual(ready["free"], 20000000 * 1024)
+        self.assertEqual(waiting["state"], "unauthorized")
+
+    def test_only_missing_files_are_sent(self):
+        self.assertEqual(to_android(self.files, self.root, "S1")["copied"], 3)
+        self.assertEqual((self.root / "files/game/rotwk/data/a b.big").read_bytes(), RINI)
+        (self.root / "files/game/videos/intro.vp6").write_bytes(b"half")
+        self.assertEqual(to_android(self.files, self.root, "S1")["copied"], 1)
+
+    def test_problems_are_explained(self):
+        (self.root / "free").write_text("10")
+        with self.assertRaisesRegex(BuildError, "GB free"):
+            to_android(self.files, self.root, "S1")
+        (self.root / "free").write_text("20000000")
+        (self.root / "lossy").touch()
+        with self.assertRaisesRegex(BuildError, "3 game files did not reach"):
+            to_android(self.files, self.root, "S1")
+        (self.root / "other").touch()
+        with self.assertRaisesRegex(BuildError, "another computer"):
+            to_android(self.files, self.root, "S1")
+
+
 class Plan(unittest.TestCase):
     def test_batches_hold_one_folder_and_split_large_ones(self):
         files = [{"dst": n, "size": s} for n, s in (("a/1", 300_000_000), ("b/1", 5), ("a/2", 300_000_000), ("b/2", 5))]
@@ -98,6 +162,8 @@ class Plan(unittest.TestCase):
     def test_every_goal_has_its_steps(self):
         self.assertIn("install", [s["id"] for s in steps("iphone")])
         self.assertNotIn("engine-ios", [s["id"] for s in steps("mac")])
+        android = [s["id"] for s in steps("android")]
+        self.assertEqual(android, ["check", "tools", "android-tools", "engine-mac", "engine-android", "app", "install", "games", "finish"])
 
     def test_apples_messages_become_advice(self):
         self.assertIn("Settings > Accounts", explain("x\nerror: No Account for Team \"ABC\"."))

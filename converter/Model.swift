@@ -19,6 +19,8 @@ final class Model: ObservableObject {
     @Published var needs: [Need] = []
     @Published var phones: [Phone] = []
     @Published var phoneID = ""
+    @Published var androids: [Android] = []
+    @Published var androidID = ""
     @Published var teams: [Team] = []
     @Published var teamID = ""
     @Published var steps: [Step] = []
@@ -31,6 +33,10 @@ final class Model: ObservableObject {
     private var task: Process?
     private var activity: NSObjectProtocol?
     private var looking = false
+    private var getting = false
+    private var unpacked = false
+    private var androidProblem: String?
+    private var androidAccepted = UserDefaults.standard.bool(forKey: "androidLicence")
     private var stopped = false
     private var started = false
     private var destination: URL?
@@ -47,8 +53,10 @@ final class Model: ObservableObject {
     }
 
     var phone: Phone? { phones.first { $0.id == phoneID } }
+    var android: Android? { androids.first { $0.id == androidID } }
     var team: Team? { teams.first { $0.id == teamID } }
-    var ready: Bool { source != nil && !needs.isEmpty && needs.allSatisfy { $0.state != .missing } && (goal != .iphone || (phone != nil && team != nil)) }
+    var ready: Bool { source != nil && !needs.isEmpty && needs.allSatisfy { $0.state != .missing } && (goal != .iphone || (phone != nil && team != nil))
+        && (goal != .android || android != nil) }
     var working: Bool { page == .working }
 
     /// Looks at the Mac again. Called every few seconds, so that what was just installed ticks itself off.
@@ -62,8 +70,22 @@ final class Model: ObservableObject {
             phones = await Checks.phones(developer: x.developer)
             if phone == nil { phoneID = phones.first?.id ?? "" }
         }
+        if goal == .android, androidAccepted, !getting, let developer = Checks.developer(for: goal) {
+            if !Checks.hasAdb(workspace), androidProblem == nil {
+                getAndroidTools(developer)
+            } else if Checks.hasAdb(workspace) {
+                if !unpacked {                 // an earlier version of the converter may have left its scripts here
+                    try? unpack()
+                    unpacked = true
+                }
+                let found = await Checks.androids(workspace, developer: developer)
+                (androids, androidProblem) = (found.phones, found.problem)
+                if android == nil { androidID = androids.first?.id ?? "" }
+            }
+        }
+        let android = Checks.androidNeeds(android, accepted: androidAccepted, getting: getting, problem: androidProblem) { [weak self] in self?.reviewAndroid() }
         let first = !FileManager.default.fileExists(atPath: workspace.appendingPathComponent("toolchain/godot").path)
-        let found = await Checks.needs(for: goal, teams: teams, phones: phones, phone: phone, workspace: workspace, firstTime: first)
+        let found = await Checks.needs(for: goal, teams: teams, phones: phones, phone: phone, workspace: workspace, firstTime: first, android: android)
         looking = false
         if asked != goal { return await look() }
         needs = found
@@ -71,6 +93,40 @@ final class Model: ObservableObject {
             started = true
             start()
         }
+    }
+
+    /// Fetches adb, so that the phone can be found before the conversion starts.
+    private func getAndroidTools(_ developer: String) {
+        getting = true
+        Task {
+            do {
+                try unpack()
+                androidProblem = await Checks.androids(workspace, developer: developer, get: true).problem
+            } catch { androidProblem = error.localizedDescription }
+            getting = false
+            await look()
+        }
+    }
+
+    private func reviewAndroid() {
+        if !androidAccepted {
+            let alert = NSAlert()
+            alert.messageText = "Accept Google's licence for the Android tools?"
+            alert.informativeText = "The converter downloads Android's SDK and NDK from Google, and Java from Eclipse Adoptium, into its own folder. "
+                + "Using Google's tools means agreeing to the Android Software Development Kit License Agreement."
+            alert.addButton(withTitle: "Read It")
+            alert.addButton(withTitle: "Accept")
+            alert.addButton(withTitle: "Cancel")
+            switch alert.runModal() {
+            case .alertFirstButtonReturn: return Checks.open("https://developer.android.com/studio/terms")
+            case .alertSecondButtonReturn: break
+            default: return
+            }
+            androidAccepted = true
+            UserDefaults.standard.set(true, forKey: "androidLicence")
+        }
+        androidProblem = nil
+        Task { await look() }
     }
 
     func chooseSource() {
@@ -88,6 +144,8 @@ final class Model: ObservableObject {
         if goal == .iphone {
             args += ["--device", phoneID, "--team", teamID]
             if let id = ProcessInfo.processInfo.environment["BFME_BUNDLE_ID"] { args += ["--bundle-id", id] }
+        } else if goal == .android {
+            args += ["--device", androidID]
         } else {
             guard let folder = chooseDestination() else { return }
             destination = folder

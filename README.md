@@ -27,10 +27,12 @@ A battle used about 2.3 GB of memory on the virtual phone, so expect trouble on 
 A Mac app that does everything below for you. It checks what your Mac needs, tells you how to get what is missing, and then:
 
 - **puts the game on your iPhone or iPad** by cable. An ordinary, free Apple Account is enough
+- or **puts it on your Android phone** by cable. This is new: the conversion is tested, but not yet with a real phone
 - or **makes a Mac app** with the game inside
 - or **saves an `.ipa` file** for AltStore and similar installers
 
-It needs a Mac with Apple silicon and macOS 14 or later, and Xcode 26 for anything but the Mac app. To build it:
+It needs a Mac with Apple silicon and macOS 14 or later, and Xcode 26 for an iPhone or an `.ipa`. For Android it fetches
+Google's tools itself, once you accept their licence (about 1.3 GB), and needs 12 GB free the first time. To build it:
 
     git clone https://github.com/Sausagerolls/bfme2-mobile.git
     cd bfme2-mobile
@@ -178,7 +180,10 @@ the app's Documents folder.
 
 ## Android
 
-Currently built on Windows only. It needs the Android NDK r28c in `toolchain/ndk`, the Android SDK (platform-tools,
+On a Mac, use BFME Converter (above), or `python3 -m bfmeport convert --to android --source <your games> --device <phone>`,
+with the phone's name from `python3 -m bfmeport android-phones --get`. An app made on one computer can only be updated from that computer.
+
+By hand on Windows, it needs the Android NDK r28c in `toolchain/ndk`, the Android SDK (platform-tools,
 build-tools 36, platform 36) in `toolchain/sdk` and a JDK 17 in `toolchain/jdk`.
 
     python -m bfmeport phone            # prepare your game files

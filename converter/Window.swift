@@ -70,7 +70,7 @@ struct Choose: View {
                         VStack(spacing: 8) { ForEach(Goal.allCases) { goal in card(goal) } }
                     }
                     section("Your game files") { files }
-                    if model.goal == .iphone, model.phones.count > 1 || model.teams.count > 1 { section("Use") { pickers } }
+                    if model.goal == .iphone && (model.phones.count > 1 || model.teams.count > 1) || model.goal == .android && model.androids.count > 1 { section("Use") { pickers } }
                     section("What you need") {
                         VStack(alignment: .leading, spacing: 12) {
                             if model.needs.isEmpty { HStack { ProgressView().controlSize(.small); Text("Checking this Mac…").foregroundStyle(.secondary) } }
@@ -84,7 +84,7 @@ struct Choose: View {
             HStack {
                 Text("The finished game contains your own game files. Please keep it to yourself.").font(.callout).foregroundStyle(.secondary)
                 Spacer()
-                Button(model.goal == .iphone ? "Install" : "Convert") { model.start() }
+                Button(model.goal.installs ? "Install" : "Convert") { model.start() }
                     .buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.defaultAction).disabled(!model.ready)
             }
             .padding(16)
@@ -146,10 +146,13 @@ struct Choose: View {
 
     private var pickers: some View {
         Form {
-            if model.phones.count > 1 {
+            if model.goal == .android {
+                Picker("Device", selection: $model.androidID) { ForEach(model.androids) { Text("\($0.name) (\($0.id))").tag($0.id) } }
+            }
+            if model.goal == .iphone, model.phones.count > 1 {
                 Picker("Device", selection: $model.phoneID) { ForEach(model.phones) { Text("\($0.name) (\($0.model))").tag($0.id) } }
             }
-            if model.teams.count > 1 {
+            if model.goal == .iphone, model.teams.count > 1 {
                 Picker("Account", selection: $model.teamID) { ForEach(model.teams) { Text($0.name + ($0.free ? " (free)" : "")).tag($0.id) } }
             }
         }
@@ -235,9 +238,10 @@ struct Working: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(model.goal == .iphone ? "Putting the game on your iPhone" : "Making your game").font(.title2.bold())
+                Text(model.goal == .iphone ? "Putting the game on your iPhone" : model.goal == .android ? "Putting the game on your phone" : "Making your game").font(.title2.bold())
                 Text("The first time takes longest, because the tools are downloaded and the engine is built. You can use the Mac meanwhile."
-                    + (model.goal == .iphone ? " Keep the phone plugged in and unlocked. If the Mac asks for your password to sign the app, choose Always Allow." : ""))
+                    + (model.goal == .iphone ? " Keep the phone plugged in and unlocked. If the Mac asks for your password to sign the app, choose Always Allow." : "")
+                    + (model.goal == .android ? " Keep the phone plugged in. If it asks whether to install or check the app, allow it." : ""))
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             StepList(model: model)
@@ -268,7 +272,7 @@ struct Finished: View {
             HStack {
                 Button("Back") { model.again() }
                 Spacer()
-                if model.goal != .iphone { Button("Show in Finder") { model.reveal() }.buttonStyle(.borderedProminent) }
+                if !model.goal.installs { Button("Show in Finder") { model.reveal() }.buttonStyle(.borderedProminent) }
                 if model.goal == .mac { Button("Play") { model.openResult() } }
             }
         }
@@ -279,6 +283,7 @@ struct Finished: View {
     private var title: String {
         switch model.goal {
         case .iphone: "BFME II is on your iPhone"
+        case .android: "BFME II is on your Android phone"
         case .mac: "Your Mac app is ready"
         case .ipa: "Your .ipa file is ready"
         }
@@ -300,6 +305,13 @@ struct Finished: View {
             }
             out.append(("exclamationmark.triangle", "Do not delete the app to renew it. That would delete your saved games too."))
             return out
+        case .android:
+            return [
+                ("play", model.result["opened"] as? Bool == true ? "The game is opening on your phone now. The first start takes a little longer." : "Open BFME II on your phone."),
+                ("arrow.clockwise", "To update the game later, press Install here again on this Mac. Your saved games stay."),
+                ("exclamationmark.triangle", "Do not remove the app to update it. That would delete your saved games too."),
+                ("lock", "You can turn USB debugging off again when you are done."),
+            ]
         case .mac:
             return [("play", "Double-click BFME II to play. It works on its own: the converter and your original files are not needed any more.")]
         case .ipa:

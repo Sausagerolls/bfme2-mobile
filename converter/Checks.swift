@@ -9,12 +9,13 @@ struct Output {
 
 enum Shell {
     /// Runs a program to its end, off the main thread.
-    static func run(_ tool: String, _ args: [String], developer: String? = nil) async -> Output {
+    static func run(_ tool: String, _ args: [String], developer: String? = nil, folder: URL? = nil) async -> Output {
         await withCheckedContinuation { done in
             DispatchQueue.global().async {
                 let p = Process(), pipe = Pipe()
                 p.executableURL = URL(fileURLWithPath: tool)
                 p.arguments = args
+                if let folder { p.currentDirectoryURL = folder }
                 var env = ProcessInfo.processInfo.environment
                 if let developer { env["DEVELOPER_DIR"] = developer }
                 p.environment = env
@@ -34,11 +35,12 @@ enum Shell {
 }
 
 enum Goal: String, CaseIterable, Identifiable {
-    case iphone, mac, ipa
+    case iphone, android, mac, ipa
     var id: String { rawValue }
     var title: String {
         switch self {
         case .iphone: "Play on my iPhone"
+        case .android: "Play on my Android phone"
         case .mac: "Play on this Mac"
         case .ipa: "Save an .ipa file"
         }
@@ -46,6 +48,7 @@ enum Goal: String, CaseIterable, Identifiable {
     var detail: String {
         switch self {
         case .iphone: "Installs the game by cable. Free: an ordinary Apple Account is enough."
+        case .android: "Installs the game by cable. Free, and no account is needed."
         case .mac: "Makes a Mac app with your game inside."
         case .ipa: "For people who already use AltStore or a similar installer."
         }
@@ -53,11 +56,13 @@ enum Goal: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .iphone: "iphone.landscape"
+        case .android: "candybarphone"
         case .mac: "desktopcomputer"
         case .ipa: "shippingbox"
         }
     }
-    var needsXcode: Bool { self != .mac }
+    var needsXcode: Bool { self == .iphone || self == .ipa }
+    var installs: Bool { self == .iphone || self == .android }
 }
 
 struct Need: Identifiable {
@@ -78,6 +83,18 @@ struct Phone: Identifiable, Hashable {
     var developerMode: Bool
     var paired: Bool
     var connected: Bool
+}
+
+/// What `python -m bfmeport android-phones` says about a phone.
+struct Android: Identifiable, Hashable, Decodable {
+    var id: String
+    var state: String
+    var name: String
+    var system: String
+    var api: Int
+    var arm64: Bool
+    var free: Int64
+    var installed: Bool
 }
 
 struct Team: Identifiable, Hashable {
@@ -138,6 +155,52 @@ enum Checks {
         }.filter(\.connected)
     }
 
+    /// Google's tool that talks to Android phones. It is fetched once its licence is accepted.
+    static func hasAdb(_ workspace: URL) -> Bool {
+        FileManager.default.fileExists(atPath: workspace.appendingPathComponent("toolchain/sdk/platform-tools/adb").path)
+    }
+
+    static func androids(_ workspace: URL, developer: String, get: Bool = false) async -> (phones: [Android], problem: String?) {
+        let r = await Shell.run("/usr/bin/python3", ["-B", "-m", "bfmeport", "android-phones"] + (get ? ["--get"] : []), developer: developer, folder: workspace)
+        // adb and the download may write lines before the list
+        let lines = r.text.components(separatedBy: "\n")
+        if r.code == 0, let start = lines.lastIndex(where: { $0 == "[" || $0 == "[]" }),
+           let list = try? JSONDecoder().decode([Android].self, from: Data(lines[start...].joined(separator: "\n").utf8)) { return (list, nil) }
+        return ([], r.text.split(separator: "\n").last.map(String.init) ?? "Android's tools did not answer")
+    }
+
+    @MainActor static func androidNeeds(_ phone: Android?, accepted: Bool, getting: Bool, problem: String?, accept: @escaping @MainActor () -> Void) -> [Need] {
+        guard accepted else {
+            return [Need(id: "android", title: "Google's Android tools", detail: "Free, about 1.3 GB, fetched by this converter. Google asks you to accept its licence first.",
+                         state: .missing, button: "Review…", action: accept)]
+        }
+        if getting { return [Need(id: "android", title: "Google's Android tools", detail: "Fetching the part that finds your phone…", state: .missing)] }
+        if let problem {
+            return [Need(id: "android", title: "Google's Android tools", detail: problem, state: .missing, button: "Try Again", action: accept)]
+        }
+        var out = [Need(id: "android", title: "Google's Android tools", detail: "Licence accepted. What is missing is downloaded during the conversion.", state: .ok)]
+        guard let phone else {
+            return out + [Need(id: "phone", title: "Your Android phone",
+                               detail: "1. On the phone, open Settings > About phone and tap Build number seven times (on a Samsung it is under Software information).\n"
+                                   + "2. In the new Developer options, turn on USB debugging.\n3. Plug the phone in with a cable that carries data. It appears here by itself.", state: .missing)]
+        }
+        func stop(_ title: String, _ detail: String) { out.append(Need(id: "phone", title: title, detail: detail, state: .missing)) }
+        if phone.state == "unauthorized" {
+            stop("Allow this Mac", "Unlock the phone and accept \u{201C}Allow USB debugging?\u{201D}. If it does not ask, unplug it and plug it in again.")
+        } else if phone.state != "device" {
+            stop("The phone is not answering", "Unplug it, unlock it and plug it in again.")
+        } else if !phone.arm64 {
+            stop("A 64-bit phone", "\(phone.name) has a processor the game cannot use.")
+        } else if phone.api < 28 {
+            stop("A newer Android", "\(phone.name) has Android \(phone.system). The game needs Android 9 or later.")
+        } else if !phone.installed, phone.free < 10_000_000_000 {
+            stop("Free space on \(phone.name)", "The game needs 10 GB and there is \(phone.free / 1_000_000_000) GB. Free some space on the phone first.")
+        } else {
+            out.append(Need(id: "phone", title: phone.name, detail: "Android \(phone.system), ready", state: .ok))
+        }
+        return out
+    }
+
     @MainActor static func installTools() {
         Task { _ = await Shell.run("/usr/bin/xcode-select", ["--install"]) }
     }
@@ -154,7 +217,7 @@ enum Checks {
         (try? folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage) ?? 0
     }
 
-    @MainActor static func needs(for goal: Goal, teams: [Team], phones: [Phone], phone: Phone?, workspace: URL, firstTime: Bool) async -> [Need] {
+    @MainActor static func needs(for goal: Goal, teams: [Team], phones: [Phone], phone: Phone?, workspace: URL, firstTime: Bool, android: [Need] = []) async -> [Need] {
         var out: [Need] = []
         let system = ProcessInfo.processInfo.operatingSystemVersion
         #if !arch(arm64)
@@ -185,6 +248,7 @@ enum Checks {
                             state: has ? .ok : .missing, button: has ? nil : "Install",
                             action: has ? nil : installTools))
         }
+        if goal == .android, out.allSatisfy({ $0.state != .missing }) { out += android }
         if goal == .iphone, out.allSatisfy({ $0.state != .missing }) {
             out.append(teams.isEmpty
                 ? Need(id: "account", title: "Your Apple Account in Xcode", detail: "In Xcode, open Settings > Accounts, press + and sign in with the account you use on your iPhone. It is free, and no developer membership is needed.",
@@ -213,7 +277,8 @@ enum Checks {
     }
 
     @MainActor static func space(_ folder: URL, _ goal: Goal, _ firstTime: Bool) -> Need {
-        let need: Int64 = firstTime ? 8 : 4, have = free(folder) / 1_000_000_000
+        let ndk = folder.appendingPathComponent("toolchain/ndk/android-ndk-r28c").path
+        let need: Int64 = (firstTime ? 8 : 4) + (goal == .android && !FileManager.default.fileExists(atPath: ndk) ? 4 : 0), have = free(folder) / 1_000_000_000
         if have >= need { return Need(id: "space", title: "Free space on this Mac", detail: "\(have) GB free", state: .ok) }
         return Need(id: "space", title: "Free space on this Mac", detail: "Building needs \(need) GB and there is \(have) GB. Free some space first.",
                     state: .missing, button: "Open Storage", action: openStorage)

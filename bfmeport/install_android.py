@@ -27,6 +27,11 @@ def run(serial: str, *args: str) -> str:
         if not p.returncode or not wait or not re.search("daemon|not found|offline|closed", p.stderr):
             break
         time.sleep(wait)
+    if p.returncode and "INSTALL_FAILED_UPDATE_INCOMPATIBLE" in p.stdout + p.stderr:
+        raise BuildError("This phone has a copy of the game that was made on another computer, and Android only lets that computer update it. "
+                         "Use that computer, or remove BFME II from the phone first: that also deletes its saved games")
+    if p.returncode and "INSTALL_FAILED_USER_RESTRICTED" in p.stdout + p.stderr:
+        raise BuildError("The phone refused the app. Accept the question on its screen; some phones also need 'Install via USB' turned on in Developer options")
     if p.returncode:
         raise BuildError(f"the phone refused '{args[0]} {args[1] if len(args) > 1 else ''}': {(p.stderr or p.stdout).strip()[-300:]}")
     return p.stdout
@@ -49,6 +54,44 @@ def find_phone(wanted: str | None) -> str:
     return ready[0]
 
 
+def phones() -> list[dict]:
+    """Every phone by cable, and what would stop the game on it."""
+    out = []
+    for line in subprocess.run([adb(), "devices"], capture_output=True, text=True).stdout.splitlines()[1:]:
+        serial, _, state = line.partition("\t")
+        if not state:
+            continue
+        phone = {"id": serial, "state": state.strip(), "name": "Android phone", "system": "", "api": 0, "arm64": False, "free": 0, "installed": False}
+        if phone["state"] == "device":
+            asked = ("ro.product.manufacturer", "ro.product.model", "ro.build.version.release", "ro.build.version.sdk", "ro.product.cpu.abilist64")
+            script = "; ".join(f"getprop {x}" for x in asked) + f"; df -k /data | tail -n 1; pm path {PACKAGE}"
+            lines = [x.strip() for x in subprocess.run([adb(), "-s", serial, "shell", script], capture_output=True, text=True, errors="replace").stdout.splitlines()]
+            if len(lines) >= 6:
+                maker, model, system, api, abis, space = lines[:6]
+                space = space.split()
+                phone.update(name=model if model.lower().startswith(maker.lower()) else f"{maker.capitalize()} {model}", system=system,
+                             api=int(api) if api.isdigit() else 0, arm64="arm64-v8a" in abis,
+                             free=int(space[3]) * 1024 if len(space) > 3 and space[3].isdigit() else 0, installed=any(x.startswith("package:") for x in lines[6:]))
+        out.append(phone)
+    return out
+
+
+def room(serial: str, need: int) -> None:
+    space = run(serial, "shell", "df -k /data | tail -n 1").split()
+    if len(space) > 3 and space[3].isdigit() and int(space[3]) * 1024 < need:
+        raise BuildError(f"The phone needs {need / 1e9:.1f} GB free, and has {int(space[3]) * 1024 / 1e9:.1f} GB")
+
+
+def put(serial: str, local: Path, name: str) -> None:
+    run(serial, "push", str(local), DROP)
+    run(serial, "shell", f"chmod 644 {DROP} && run-as {PACKAGE} cp {DROP} '{INSIDE}/{name}'; r=$?; rm -f {DROP}; exit $r")
+
+
+def make_folders(serial: str, names) -> None:
+    folders = " ".join(sorted({f"'{INSIDE}/{k.rpartition('/')[0]}'" for k in names}))
+    run(serial, "shell", f"run-as {PACKAGE} mkdir -p {folders}")
+
+
 def on_phone(serial: str) -> dict[str, int]:
     out = run(serial, "shell", f"run-as {PACKAGE} sh -c 'mkdir -p {INSIDE} && cd {INSIDE} && find . -type f -exec stat -c \"%s %n\" {{}} +; true'")
     return {p[1].removeprefix("./"): int(p[0]) for p in (x.strip().split(" ", 1) for x in out.splitlines()) if len(p) == 2 and p[0].isdigit()}
@@ -69,12 +112,10 @@ def install(out: Path, device: str | None, apk: Path | None = None) -> dict:
     size = sum(want[k] for k in todo)
     if todo:
         print(f"copying {len(todo)} game files, {size / 1e9:.1f} GB", flush=True)
-        folders = " ".join(sorted({f"'{INSIDE}/{k.rpartition('/')[0]}'" for k in todo}))
-        run(serial, "shell", f"run-as {PACKAGE} mkdir -p {folders}")
+        make_folders(serial, todo)
         done = 0
         for k in todo:
-            run(serial, "push", str(files / k), DROP)
-            run(serial, "shell", f"chmod 644 {DROP} && run-as {PACKAGE} cp {DROP} '{INSIDE}/{k}'; r=$?; rm -f {DROP}; exit $r")
+            put(serial, files / k, k)
             done += want[k]
             print(f"  {done * 100 // size}%  {k}", flush=True)
     have = on_phone(serial)

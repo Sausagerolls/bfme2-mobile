@@ -150,9 +150,11 @@ def assemble(dest: Path, platform: str | None, preset: str = "", testing: str = 
 def configure_godot() -> dict:
     """Point the portable Godot at the portable Java and SDK, with a throwaway signing key."""
     jdk, key = next((TOOLS / "jdk").iterdir()), TOOLS / "debug.keystore"
+    if MAC:
+        jdk = jdk / "Contents/Home"
     env = {**os.environ, "JAVA_HOME": str(jdk)}
     if not key.exists():
-        subprocess.run([jdk / "bin/keytool.exe", "-genkeypair", "-keystore", key, "-storepass", "android", "-keypass", "android",
+        subprocess.run([jdk / ("bin/keytool" if MAC else "bin/keytool.exe"), "-genkeypair", "-keystore", key, "-storepass", "android", "-keypass", "android",
                         "-alias", "androiddebugkey", "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000",
                         "-dname", "CN=Android Debug,O=Android,C=US"], check=True, capture_output=True, env=env)
     values = {"java_sdk_path": jdk, "android_sdk_path": TOOLS / "sdk", "debug_keystore": key}
