@@ -2,6 +2,7 @@ import asyncio
 import io
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from bfmeport import window
 from bfmeport.errors import BuildError
@@ -112,3 +113,20 @@ class IPhone(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Settled(unittest.TestCase):
+    def test_a_busy_folder_is_tried_again_on_windows(self):
+        from bfmeport import tools
+        calls = []
+
+        def move():
+            calls.append(1)
+            if len(calls) < 3:
+                raise PermissionError("in use")
+            return "moved"
+        with mock.patch.object(tools, "WINDOWS", True), mock.patch.object(tools.time, "sleep"):
+            self.assertEqual(tools.settled(move), "moved")
+        self.assertEqual(len(calls), 3)
+        with mock.patch.object(tools, "WINDOWS", False), self.assertRaises(PermissionError):
+            tools.settled(lambda: (_ for _ in ()).throw(PermissionError("in use")))

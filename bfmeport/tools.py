@@ -6,6 +6,7 @@ import os
 import platform
 import shutil
 import subprocess
+import time
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -81,7 +82,7 @@ def download(name: str, sha256: str, address: str = "") -> Path:
     if digest(part) != sha256:
         part.unlink()
         raise BuildError(f"{name} does not match its published checksum")
-    part.replace(path)
+    settled(lambda: part.replace(path))
     return path
 
 
@@ -157,9 +158,21 @@ def fetch_tools(wanted) -> None:
         shutil.rmtree(part, ignore_errors=True)
         part.mkdir()
         unpack(archive, part)
-        (part / inside).rename(home)
+        settled(lambda: (part / inside).rename(home))
         shutil.rmtree(part, ignore_errors=True)
         archive.unlink()
+
+
+def settled(move, tries: int = 30) -> None:
+    """Windows refuses to rename a folder while a virus scanner still reads the files just unpacked: wait for it."""
+    for i in range(tries):
+        try:
+            return move()
+        except PermissionError:
+            if not WINDOWS or i == tries - 1:
+                raise
+            print("waiting for Windows to finish scanning the new files", flush=True)
+            time.sleep(min(2 + i, 10))
 
 
 def setup() -> dict:
