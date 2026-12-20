@@ -1,0 +1,67 @@
+name: Windows converter
+# Builds BFME Converter for Windows, opens it, and makes the Android app with it. No game files; the Android app is not kept.
+on:
+  push:
+    branches: [main, windows-converter]
+    paths: ["bfmeport/**", "converter/*windows*", "phone/**", "tests/**", "requirements.txt", ".github/workflows/windows.yml"]
+  workflow_dispatch:
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: pwsh
+jobs:
+  converter:
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: python converter/build_windows.py
+      - name: Tests, with the converter's own Python
+        run: |
+          $py = "$PWD/out/windows/BFME Converter/python/python.exe"
+          & $py -m unittest discover -s tests -t .
+          if ($LASTEXITCODE) { exit 1 }
+          & $py tests/window_pictures.py out/pictures
+          if ($LASTEXITCODE) { exit 1 }
+          & $py -m bfmeport iphones          # without Apple's driver this must explain itself
+          if ($LASTEXITCODE -ne 1) { exit 1 }
+          exit 0
+      - name: Start it as a player would
+        run: |
+          Start-Process "out/windows/BFME Converter/BFME Converter.exe"
+          foreach ($i in 1..30) { Start-Sleep 2; $w = Get-Process pythonw -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -eq "BFME Converter"; if ($w) { break } }
+          if (-not $w) { throw "no window" }
+          Start-Sleep 5
+          & "out/windows/BFME Converter/python/python.exe" -c "from PIL import ImageGrab; ImageGrab.grab().save('out/pictures/0-started.png')"
+          Stop-Process $w
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: pictures, path: out/pictures, retention-days: 7}
+      - uses: actions/upload-artifact@v4
+        with: {name: BFME-Converter-Windows, path: out/windows/BFME Converter, retention-days: 30}
+      - name: Make the Android app in the player's folder, without any Git or compiler of this computer
+        run: |
+          $py = "$PWD/out/windows/BFME Converter/python/python.exe"
+          Set-Location "$env:LOCALAPPDATA/BFME"          # the window made it
+          $env:PATH = "C:\Windows\System32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0"
+          $env:PYTHONUTF8 = "1"
+          foreach ($k in "JAVA_HOME", "ANDROID_HOME", "ANDROID_SDK_ROOT", "ANDROID_NDK", "ANDROID_NDK_HOME", "ANDROID_NDK_ROOT", "ANDROID_NDK_LATEST_HOME") { Remove-Item "env:$k" -ErrorAction SilentlyContinue }
+          @'
+          from pathlib import Path
+          from bfmeport.app import build_android
+          from bfmeport.convert import build_tools, engine
+          from bfmeport.tools import setup, setup_android, setup_git
+          out = Path("out").resolve(); out.mkdir(exist_ok=True)
+          setup_git(); build_tools(); setup(); setup_android(); engine("android", out); print(build_android(out))
+          '@ | Set-Content build.py
+          & $py -u build.py
+          if ($LASTEXITCODE) { exit 1 }
+          & $py -m bfmeport android-phones
+          exit $LASTEXITCODE

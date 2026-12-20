@@ -41,15 +41,16 @@ def main() -> int:
     for x in (p, t, e, b, i, m):
         x.add_argument("--out", type=Path, default=Path("out"))
     c = sub.add_parser("convert", help="make a finished Mac app, iPhone app, Android app or .ipa, game files included (used by the Mac converter)")
-    c.add_argument("--to", choices=("iphone", "android", "ipa", "mac", "check"), required=True, help="check: only look at the game files")
-    c.add_argument("--source", type=Path, required=True, help="the folder with both games, or bfme-game-files.tar")
+    c.add_argument("--to", choices=("iphone", "android", "ipa", "mac", "iphone-files", "check"), required=True, help="iphone-files: only copy the game into an app that is already on the iPhone; check: only look at the game files")
+    c.add_argument("--source", type=Path, action="append", required=True, help="the folder with both games, or bfme-game-files.tar; or give each game's folder")
     c.add_argument("--dest", type=Path, help="ipa, mac: the folder to write to")
     c.add_argument("--device", default="", help="iphone, android: its identifier")
     c.add_argument("--team", default="", help="iphone: your Apple Team ID")
     c.add_argument("--bundle-id", default="", help="iphone: the app's identifier; one is made from your team if left out")
     c.add_argument("--out", type=Path, default=Path("out"))
-    n = sub.add_parser("android-phones", help="list the Android phones connected by USB (used by the Mac converter)")
+    n = sub.add_parser("android-phones", help="list the Android phones connected by USB (used by the converter)")
     n.add_argument("--get", action="store_true", help="first fetch Android's adb from Google, whose licence you accept by using it")
+    sub.add_parser("iphones", help="list the connected iPhones and whether the app is on them (used by the Windows converter)")
     a = ap.parse_args()
     if a.command == "convert":
         from .convert import main as convert
@@ -58,9 +59,12 @@ def main() -> int:
     try:
         if a.command == "android-phones":
             from .install_android import phones
-            from .tools import ANDROID_ADB, setup_android
+            from .tools import adb_only, fetch_tools
             if a.get:
-                setup_android([ANDROID_ADB])
+                fetch_tools(adb_only())
+            r = phones()
+        elif a.command == "iphones":
+            from .iphone_files import phones
             r = phones()
         elif a.command == "setup":
             from .tools import setup

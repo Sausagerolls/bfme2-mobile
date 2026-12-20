@@ -19,7 +19,7 @@ from types import SimpleNamespace
 from .app import NAME, build_ios_app, build_mac_app, explain, sign
 from .errors import BuildError, InstallError
 from .phone import GAMES, load_policy, on_disk, plan_files
-from .tools import ROOT, TOOLS, setup, setup_android
+from .tools import ROOT, TOOLS, WINDOWS, setup, setup_android, setup_git
 
 GB = 1_000_000_000
 BATCH = 400_000_000           # bytes sent to the phone at a time, so the progress bar moves
@@ -98,8 +98,9 @@ def look(source: Path) -> list[dict]:
     return [on_disk(f) for f in found]
 
 
-def find_games(source: Path, policies: dict | None = None) -> list[dict]:
-    places = look(source)
+def find_games(source, policies: dict | None = None) -> list[dict]:
+    """source: one place, or a list of them"""
+    places = [p for s in (source if isinstance(source, list) else [source]) for p in look(s)]
     files, problems = [], []
     for game in GAMES:
         policy = policies[game] if policies else load_policy(game)
@@ -157,7 +158,19 @@ def copy(f: dict, target: Path, progress) -> None:
 # ---- the steps ------------------------------------------------------------------------------------------------------------
 
 def build_tools() -> None:
-    """CMake and Ninja, in a folder of our own: nothing is installed on the Mac itself."""
+    """CMake and Ninja, in a folder of our own: nothing is installed on the computer itself."""
+    if WINDOWS:                                        # the converter brings them along, next to its Python
+        for package in ("cmake", "ninja"):
+            try:
+                where = Path(__import__(package).__file__).parent
+            except ImportError:
+                raise BuildError(f"{package} is missing; run: python -m pip install -r requirements.txt") from None
+            program = next((p for p in (*where.rglob(f"{package}.exe"), Path(sys.prefix) / "Scripts" / f"{package}.exe") if p.exists()), None)
+            if program is None:
+                raise BuildError(f"{package}.exe is missing")
+            os.environ["PATH"] = f"{program.parent}{os.pathsep}{os.environ['PATH']}"
+        os.environ["PATH"] = f"{Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}"
+        return
     env = TOOLS / "python"
     os.environ["PATH"] = f"{env / 'bin'}{os.pathsep}{os.environ['PATH']}"
     if (env / "bin/cmake").exists() and (env / "bin/ninja").exists():
@@ -322,11 +335,13 @@ def to_android(files: list[dict], out: Path, serial: str) -> dict:
         phone.room(serial, sum(f["size"] - max(there.get(f["dst"], 0), 0) for f in missing) + max(f["size"] for f in missing) + GB // 2)
         phone.make_folders(serial, [f["dst"] for f in missing])
     for f in missing:
-        with tempfile.TemporaryDirectory(dir=out) as t:
-            local = Path(t) / "file"
+        local = out / "to-phone.tmp"                   # always the same name: a stopped run leaves at most one behind
+        try:
             copy(f, local, progress)
             phone.put(serial, local, f["dst"])
             progress(f["size"])
+        finally:
+            local.unlink(missing_ok=True)
     tell("step", id="finish")
     there = phone.on_phone(serial)
     lost = [f["dst"] for f in files if there.get(f["dst"]) != f["size"]]
@@ -336,7 +351,15 @@ def to_android(files: list[dict], out: Path, serial: str) -> dict:
     return {"opened": opened.returncode == 0 and "aborted" not in opened.stdout, "copied": len(missing)}
 
 
+def to_iphone_files(files: list[dict], device: str) -> dict:
+    from .iphone_files import copy_games
+    tell("step", id="games")
+    return {"copied": copy_games(files, device, Checked, Progress, lambda name: tell("step", id=name))}
+
+
 def steps(to: str) -> list[dict]:
+    if to == "iphone-files":
+        return [{"id": i, "title": t} for i, t in (("check", "Check your game files"), ("games", "Copy the game to your iPhone"), ("finish", "Finish"))]
     names = [("check", "Check your game files"), ("tools", "Get the build tools"), ("engine-mac", "Build the engine")]
     if to == "android":
         names.insert(2, ("android-tools", "Get Android's build tools"))
@@ -351,6 +374,8 @@ def steps(to: str) -> list[dict]:
         names.append(("games", "Add your game files"))
     if to != "ipa":
         names.append(("finish", "Finish"))
+    if WINDOWS:                                        # Godot only needs a copy of the engine for itself on a Mac
+        names = [n for n in names if n[0] != "engine-mac"]
     return [{"id": i, "title": t} for i, t in names]
 
 
@@ -363,14 +388,22 @@ def run(a) -> dict:
         raise BuildError("Choose an iPhone and an Apple Account")
     if a.to == "android" and not a.device:
         raise BuildError("Choose an Android phone")
+    if a.to == "iphone-files" and not a.device:
+        raise BuildError("Choose an iPhone")
+    if WINDOWS and a.to in ("iphone", "ipa", "mac"):
+        raise BuildError("Apple only allows this on a Mac")
     tell("plan", steps=steps(a.to))
     tell("step", id="check")
     from .tools import OPENBFME, fetch_engine
+    if WINDOWS:
+        setup_git()
     if not (OPENBFME / "engine/CMakeLists.txt").exists():
         fetch_engine()                            # it also holds the list of the games' original files
-    files = find_games(a.source.resolve())
+    files = find_games([s.resolve() for s in a.source])
     if a.to == "check":
         return {"files": len(files), "bytes": sum(f["size"] for f in files)}
+    if a.to == "iphone-files":
+        return to_iphone_files(files, a.device)
     tell("step", id="tools")
     android = a.to == "android" and not (TOOLS / "ndk/android-ndk-r28c").exists()
     room(out, ((4 if (TOOLS / "godot").exists() else 8) + (4 if android else 0)) * GB, "Building the app")
@@ -379,8 +412,9 @@ def run(a) -> dict:
     if a.to == "android":
         tell("step", id="android-tools")
         setup_android()
-    tell("step", id="engine-mac")
-    engine("macos", out)
+    if not WINDOWS:
+        tell("step", id="engine-mac")
+        engine("macos", out)
     if a.to == "android":
         tell("step", id="engine-android")
         engine("android", out)

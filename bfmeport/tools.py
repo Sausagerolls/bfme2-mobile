@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import platform
 import shutil
 import subprocess
@@ -34,6 +35,18 @@ ANDROID_TOOLS = (
      "2a88ccb044a8fb00957be93245da6357c11b55717511509d147cbcc5d93b2109"),
     ("ndk/android-ndk-r28c", "android-ndk-r28c", ANDROID + "android-ndk-r28c-darwin.zip", "0d4599e8bbf1a1668a0d51a541729b2246360f350018a2081d0b302dbb594f2a"),
 )
+JDK = "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/"
+WINDOWS_ADB = ("sdk/platform-tools", "platform-tools", ANDROID + "platform-tools_r37.0.3-win.zip", "89d108360a3bf2924d3bea837239edaccc22fd6ff5befd3787c4348a9fe4f09d")
+WINDOWS_ANDROID_TOOLS = (
+    WINDOWS_ADB,
+    ("sdk/build-tools/36.0.0", "android-16", ANDROID + "build-tools_r36_windows.zip", "aa1095cb14d83e483818a748a2c06faaeb8e601561b06a356a119a1b2ca280d3"),
+    ANDROID_TOOLS[2],
+    ("jdk/jdk-17", "jdk-17.0.21.1+2", JDK + "OpenJDK17U-jdk_x64_windows_hotspot_17.0.21.1_2.zip", "eafba0944f777abdc74d5aad16049c9b5a1275b6ce99e2939ba9f7f3e6f08c87"),
+    ("ndk/android-ndk-r28c", "android-ndk-r28c", ANDROID + "android-ndk-r28c-windows.zip", "6bec98ac2354d8a919760889a1a41d020132e5e8cfa1b1fe51610a72c36a466b"),
+)
+# Git for a Windows PC that has none: it fetches OpenBFME
+WINDOWS_GIT = ("git", "", "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-64-bit.zip",
+               "e9a9cad9be796c049d2bf709aadb728d85615011675b8e0c67548bda66f30d28")
 MAC, WINDOWS = platform.system() == "Darwin", platform.system() == "Windows"
 
 
@@ -96,10 +109,31 @@ def fetch_engine() -> None:
     git("submodule", "update", "-q", "--init", "--recursive", "--depth", "1", cwd=OPENBFME)
 
 
-def setup_android(wanted=ANDROID_TOOLS) -> None:
-    """Android's own tools on a Mac, in our folder. Using them means accepting Google's licence: the converter asks first."""
-    if not MAC:
-        raise BuildError("on this computer, unpack Android's tools by hand (README: Android)")
+def unpack(archive: Path, to: Path) -> None:
+    if MAC:                                            # the Mac's own tools keep permissions and links
+        subprocess.run(["tar", "-xf", archive, "-C", to] if archive.name.endswith(".gz") else ["ditto", "-x", "-k", archive, to], check=True)
+        return
+    with zipfile.ZipFile(archive) as z:
+        z.extractall("\\\\?\\" + str(to.resolve()) if WINDOWS else to)   # Windows otherwise stops at paths of 260 characters
+
+
+def adb_only() -> tuple:
+    return (WINDOWS_ADB if WINDOWS else ANDROID_ADB,)
+
+
+def setup_git() -> None:
+    """On Windows: the player's own Git, or a small copy in our folder."""
+    if not shutil.which("git"):
+        fetch_tools((WINDOWS_GIT,))
+        os.environ["PATH"] = f"{TOOLS / 'git/cmd'}{os.pathsep}{os.environ['PATH']}"
+
+
+def setup_android() -> None:
+    """Android's own tools, in our folder. Using them means accepting Google's licence: the converter asks first."""
+    fetch_tools(WINDOWS_ANDROID_TOOLS if WINDOWS else ANDROID_TOOLS)
+
+
+def fetch_tools(wanted) -> None:
     for folder, inside, address, sha256 in wanted:
         home = TOOLS / folder
         if home.exists():
@@ -110,10 +144,9 @@ def setup_android(wanted=ANDROID_TOOLS) -> None:
         part = home.with_name(home.name + ".part")     # a stopped run leaves no half-filled tool behind
         shutil.rmtree(part, ignore_errors=True)
         part.mkdir()
-        # the Mac's own tools keep permissions and links
-        subprocess.run(["tar", "-xf", archive, "-C", part] if archive.name.endswith(".gz") else ["ditto", "-x", "-k", archive, part], check=True)
+        unpack(archive, part)
         (part / inside).rename(home)
-        shutil.rmtree(part)
+        shutil.rmtree(part, ignore_errors=True)
         archive.unlink()
 
 
