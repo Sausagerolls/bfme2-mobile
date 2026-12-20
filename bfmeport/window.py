@@ -192,8 +192,13 @@ class Window:
         self.steps: list[dict] = []
         self.page, self.timer = "choose", None
         root.title("BFME Converter")
-        root.geometry("760x780")
-        root.minsize(640, 560)
+        # Tk sizes are in screen pixels, but fonts follow the Windows text scaling
+        # (225% on a 4K screen), so every size here is scaled the same way
+        self.scale = max(1.0, root.winfo_fpixels("1i") / 96)
+        width = min(self.px(760), int(root.winfo_screenwidth() * 0.9))
+        height = min(self.px(780), int(root.winfo_screenheight() * 0.85))
+        root.geometry(f"{width}x{height}")
+        root.minsize(min(self.px(640), width), min(self.px(560), height))
         root.protocol("WM_DELETE_WINDOW", self.close)
         icon = workspace / "phone/icon.png"
         if icon.exists():
@@ -220,8 +225,12 @@ class Window:
         for w in self.body.winfo_children():
             w.destroy()
 
+    def px(self, size: float) -> int:
+        """A size in pixels at 100% text scaling, for this screen."""
+        return round(size * self.scale)
+
     def label(self, parent, text: str, style: str = "TLabel", **pack):
-        made = self.ttk.Label(parent, text=text, style=style, wraplength=pack.pop("wrap", 680), justify="left")
+        made = self.ttk.Label(parent, text=text, style=style, wraplength=self.px(pack.pop("wrap", 680)), justify="left")
         made.pack(anchor="w", **pack)
         return made
 
@@ -233,9 +242,10 @@ class Window:
         tk, ttk = self.tk, self.ttk
         bar = ttk.Frame(self.body, padding=(20, 12))
         bar.pack(side="bottom", fill="x")
-        ttk.Label(bar, text="The finished game contains your own game files. Please keep it to yourself.", style="Soft.TLabel").pack(side="left")
+        # the button is packed first so that it keeps its place when space is short
         self.go = ttk.Button(bar, command=self.start)
         self.go.pack(side="right", ipadx=14, ipady=3)
+        ttk.Label(bar, text="The finished game contains your own game files. Please keep it to yourself.", style="Soft.TLabel").pack(side="left")
         ttk.Separator(self.body).pack(side="bottom", fill="x")
         # everything else scrolls, for small screens and large text
         canvas = tk.Canvas(self.body, highlightthickness=0, background=self.colour)
@@ -259,7 +269,7 @@ class Window:
         buttons = ttk.Frame(row)
         buttons.pack(side="right", anchor="n")
         ttk.Button(buttons, text="Choose folder…", command=self.choose_folder).pack(fill="x")
-        self.files = ttk.Label(row, wraplength=520, justify="left")
+        self.files = ttk.Label(row, wraplength=self.px(520), justify="left")
         self.files.pack(side="left", anchor="w")
         self.choice = ttk.Frame(page)
         self.choice.pack(fill="x")
