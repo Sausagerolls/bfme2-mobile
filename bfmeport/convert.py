@@ -423,6 +423,8 @@ def to_iphone_files(files: list[dict], device: str) -> dict:
 
 
 def steps(to: str) -> list[dict]:
+    if to == "check":
+        return [{"id": "check", "title": "Check your game files"}]
     if to == "iphone-files":
         return [{"id": i, "title": t} for i, t in (("check", "Check your game files"), ("games", "Copy the game to your iPhone"), ("finish", "Finish"))]
     names = [("check", "Check your game files"), ("tools", "Get the build tools"), ("engine-own", "Build the engine")]
@@ -459,17 +461,17 @@ def run(a) -> dict:
         raise BuildError("Apple only allows this on a Mac")
     tell("plan", steps=steps(a.to))
     tell("step", id="check")
-    from .tools import OPENBFME, fetch_engine
-    if WINDOWS:
-        setup_git()
-    if not (OPENBFME / "engine/CMakeLists.txt").exists():
-        fetch_engine()                            # it also holds the list of the games' original files
     files = find_games([s.resolve() for s in a.source])
     if a.to == "check":
         return {"files": len(files), "bytes": sum(f["size"] for f in files)}
     if a.to == "iphone-files":
         return to_iphone_files(files, a.device)
     tell("step", id="tools")
+    from .tools import OPENBFME, fetch_engine
+    if WINDOWS:
+        setup_git()
+    if not (OPENBFME / "engine/CMakeLists.txt").exists():
+        fetch_engine()
     android = a.to == "android" and not (TOOLS / "ndk/android-ndk-r28c").exists()
     room(out, ((4 if (TOOLS / "godot").exists() else 8) + (4 if android else 0) + (2 if WINDOWS and not (TOOLS / "llvm").exists() else 0)) * GB, "Building the app")
     build_tools()

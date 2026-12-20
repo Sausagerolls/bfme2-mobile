@@ -14,6 +14,7 @@ from bfmeport.app import explain
 from bfmeport.convert import Checked, batches, empty_ipa, find_games, steps, to_android
 from bfmeport.errors import BuildError, InstallError
 from bfmeport.ipa import BLOCK, Ipa, TooLarge
+from bfmeport.phone import POLICIES as POLICY_COPY, load_policy, on_disk, plan_files
 
 INI, RINI, VIDEO = b"one" * 50, b"two" * 70, b"film" * 9
 
@@ -71,6 +72,56 @@ class Files(unittest.TestCase):
         source.read(1 << 20)
         with self.assertRaisesRegex(InstallError, "damaged"):
             source.read(1 << 20)
+
+
+class Languages(unittest.TestCase):
+    """Non-English installs swap lang/English*.big for their own, as OpenBFME does."""
+    POLICY = {"game": "bfme2", "patch": "1.06", "excluded": {"archives": []}, "archives": [
+        {"path": "ini.big", "md5": "a", "size": 3, "language": "ALL"},
+        {"path": "lang/english.big", "md5": "b", "size": 4, "language": "EN"},
+        {"path": "lang/englishaudio.big", "md5": "c", "size": 5, "language": "EN NL"},
+        {"path": "lang/englishpatch105.big", "md5": "d", "size": 6, "language": "EN"}],
+        "languages": {"german": [{"path": "lang/German.big", "md5": "g", "size": 7}, {"path": "lang/GermanAudio.big", "md5": "h", "size": 8},
+                                 {"path": "lang/germanpatch105.big", "md5": "i", "size": 9}]}}
+
+    def plan(self, files: dict):
+        root = Path(tempfile.mkdtemp())
+        for name, size in {"ini.big": 3, "gi.dat": 1, **files}.items():
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_bytes(b"x" * size)
+        return plan_files("bfme2", on_disk(root), self.POLICY)
+
+    def test_english_is_unchanged(self):
+        files, problems = self.plan({"lang/english.big": 4, "lang/englishaudio.big": 5, "lang/englishpatch105.big": 6})
+        self.assertEqual(problems, [])
+        self.assertEqual(sorted(f["md5"] for f in files if f["md5"]), ["a", "b", "c", "d"])
+
+    def test_a_known_language_is_pinned(self):
+        files, problems = self.plan({"lang/german.big": 7, "lang/germanaudio.big": 8, "lang/germanpatch105.big": 9})
+        self.assertEqual(problems, [])
+        self.assertEqual(sorted(f["md5"] for f in files if f["md5"]), ["a", "g", "h", "i"])
+        self.assertIn("bfme2/lang/germanaudio.big", [f["dst"] for f in files])   # the English entry's case style
+
+    def test_a_wrong_size_is_still_found(self):
+        _, problems = self.plan({"lang/german.big": 70, "lang/germanaudio.big": 8, "lang/germanpatch105.big": 9})
+        self.assertEqual(len(problems), 1)
+        self.assertIn("(German)", problems[0])
+
+    def test_shared_speech_and_unknown_languages(self):
+        files, problems = self.plan({"lang/dutch.big": 2, "lang/englishaudio.big": 5, "lang/dutchpatch105.big": 2})
+        self.assertEqual(problems, [])
+        md5 = {f["dst"]: f["md5"] for f in files}
+        self.assertEqual(md5["bfme2/lang/englishaudio.big"], "c")
+        self.assertIsNone(md5["bfme2/lang/dutch.big"])
+
+    def test_the_real_lists_are_the_engines(self):
+        """bfmeport/retail-archives is a copy of OpenBFME's lists at the pinned commit."""
+        engine = Path(__file__).resolve().parent.parent / "openbfme/engine/data/retail-archives"
+        if not engine.is_dir():
+            self.skipTest("no OpenBFME checkout")
+        for f in engine.glob("*.json"):
+            self.assertEqual((POLICY_COPY / f.name).read_bytes(), f.read_bytes(), f.name)
+        self.assertIn("german", load_policy("rotwk")["languages"])
 
 
 class Archive(unittest.TestCase):

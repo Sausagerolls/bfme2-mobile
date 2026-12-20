@@ -10,7 +10,9 @@ from pathlib import Path
 from .big import BigError, read_index
 from .errors import InstallError
 
-POLICIES = Path(__file__).resolve().parent.parent / "openbfme/engine/data/retail-archives"
+# a copy of openbfme/engine/data/retail-archives at the pinned commit, so the game files can be
+# checked before OpenBFME is downloaded (tests/test_convert.py keeps the copy equal)
+POLICIES = Path(__file__).resolve().parent / "retail-archives"
 EXTRA = {".vp6", ".ani", ".cur"}  # movies and cursors: not pinned by the engine
 NAMED = {"gi.dat"}                 # names the save folder; without it the game cannot save
 GAMES = {
@@ -35,9 +37,60 @@ def load_policy(game: str) -> dict:
     try:
         policy = json.loads(Path(f"{stem}-english-archives.json").read_text(encoding="utf-8"))
         policy["excluded"] = json.loads(Path(f"{stem}-excluded-archives.json").read_text(encoding="utf-8"))
+        known = json.loads((POLICIES / "language-archives.json").read_text(encoding="utf-8"))["languages"]
     except OSError as e:
-        raise InstallError(f"the OpenBFME checkout is missing ({e.filename})") from e
+        raise InstallError(f"the converter is missing a file ({e.filename})") from e
+    policy["languages"] = {k["language"].lower(): k["archives"] for k in known
+                           if k["game"] == policy.get("game") and k["patch"] == policy.get("patch")}
     return policy
+
+
+def _language(disk: dict, audio: bool) -> str:
+    """The language of lang/<x>.big (or of lang/<x>audio.big): English wins, else the only one, else ''."""
+    stems = []
+    for key in disk:
+        if not (key.startswith("lang/") and key.endswith(".big")) or "/" in key[5:]:
+            continue
+        stem = key[5:-4]
+        if "patch" in stem:
+            continue
+        if audio and stem.endswith("audio") and len(stem) > 5:
+            stems.append(stem[:-5])
+        elif not audio and not stem.endswith("audio"):
+            stems.append(stem)
+    return "english" if "english" in stems else stems[0] if len(stems) == 1 else ""
+
+
+def localize(policy: dict, disk: dict) -> tuple[dict, str]:
+    """The policy for a non-English install and its language, as OpenBFME's LocalizeRetailPolicy does:
+    lang/English*.big become lang/<Language>*.big, pinned when OpenBFME knows them."""
+    text, voice = _language(disk, False), _language(disk, True)
+    if text in ("", "english") and voice in ("", "english"):
+        return policy, ""
+    archives = []
+    for a in policy["archives"]:
+        language = a.get("language", "")
+        if not language or language == "ALL" or not a["path"].lower().startswith("lang/english"):
+            archives.append(a)
+            continue
+        audio = "audio" in a["path"].lower()
+        stem = voice if audio and voice else text
+        if stem in ("", "english"):
+            archives.append(a)
+            continue
+        if audio and not voice and " " in language and a["path"].lower() in disk:
+            archives.append(a)                    # EnglishAudio.big is shared by several languages
+            continue
+        capital = a["path"][5] == "E"
+        path = a["path"][:5] + (stem.capitalize() if capital else stem) + a["path"][12:]
+        pin = next((k for k in policy.get("languages", {}).get(stem, []) if k["path"].lower() == path.lower()), None)
+        # size 0: OpenBFME does not know it; md5 None: it is not checked
+        archives.append({"path": path, "md5": pin["md5"] if pin else None, "size": pin["size"] if pin else 0, "language": stem})
+    excluded = dict(policy["excluded"])
+    excluded["archives"] = list(excluded.get("archives", [])) + [
+        {**e, "path": e["path"][:5] + text + e["path"][12:]} for e in excluded.get("archives", [])
+        if text not in ("", "english") and e["path"].lower().startswith("lang/english")]
+    return {**policy, "archives": archives, "excluded": excluded}, (text or voice).capitalize()
 
 
 def excluded_paths(policy: dict) -> set[str]:
@@ -72,6 +125,9 @@ def plan(game: str, root: Path, policy: dict) -> tuple[list[dict], list[str]]:
 
 def plan_files(game: str, disk: dict, policy: dict) -> tuple[list[dict], list[str]]:
     title = GAMES[game][0]
+    policy, language = localize(policy, disk)
+    if language:
+        title += f" ({language})"
     loose = {a["path"].lower() for a in policy.get("entryChecked", [])}
     files, problems, known = [], [], excluded_paths(policy)
     for a in policy["archives"]:
@@ -80,7 +136,7 @@ def plan_files(game: str, disk: dict, policy: dict) -> tuple[list[dict], list[st
         src = disk.get(key, (None, None))[1]
         if src is None:
             problems.append(f"{title}: {a['path']} is missing")
-        elif src.stat().st_size != a["size"] and key not in loose:
+        elif a["size"] and src.stat().st_size != a["size"] and key not in loose:
             problems.append(f"{title}: {a['path']} is a different version ({src.stat().st_size:,} bytes, expected {a['size']:,})")
         else:
             # the engine's own spelling: phone file systems care about case
