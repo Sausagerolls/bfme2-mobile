@@ -587,6 +587,13 @@ class Window:
             return
         self.stopped = True
         end(self.job)
+        # the phone check starts adb's server, which would keep adb.exe open in our folder after we quit
+        exe = self.workspace / "toolchain/sdk/platform-tools" / ("adb.exe" if os.name == "nt" else "adb")
+        if exe.exists():
+            try:
+                subprocess.run([str(exe), "kill-server"], capture_output=True, timeout=10, creationflags=HIDDEN)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
         self.root.destroy()
 
 
