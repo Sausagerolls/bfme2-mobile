@@ -45,34 +45,33 @@ and saved games stay. The `.ipa` leaves the cutscenes in a separate folder, beca
 
 What it makes contains your game files, so do not share it. The rest of this page is for doing the same by hand.
 
-## An iPhone with a Windows PC
+## BFME Converter for Windows
 
-Apple only allows the app to be built on a Mac, so a Mac at GitHub builds it and your PC does the rest. New, and not yet tried
-from start to end on a PC. You need a free GitHub account, a free Apple Account and about 20 GB free on the PC.
+The same idea for a PC with 64-bit Windows 10 or 11. It finds your installed games, checks what is missing and says what to do next.
+It is new: GitHub opens it and builds the Android app with it on a real Windows, but nobody has yet used it with a phone.
 
-1. **Build the app.** Press *Fork* at the top of this page. In your fork, open *Actions*, allow workflows, choose
-   *Build my iPhone app* and press *Run workflow*. After about half an hour, open the finished run and download
-   `bfme-iphone` within a day. It holds no game files. Do not share it: Apple's licence does not allow that, and while
-   it is there, other people who are signed in to GitHub can also download it from a public fork. Delete it from the run
-   once you have it.
-2. **Prepare the game files** on the PC with the installed games (Python 3.12 and Git needed):
+- **Android:** everything happens on the PC. It needs 12 GB free the first time, and fetches Google's tools (about 1.1 GB) once you
+  accept their licence
+- **iPhone:** Apple only allows the app to be built on a Mac, so one at GitHub does it. The converter shows the way, then copies
+  the game files
 
-       git clone https://github.com/Sausagerolls/bfme2-mobile.git
-       cd bfme2-mobile
-       py -3.12 -m venv .venv
-       .venv\Scripts\python -m pip install -r requirements.txt
-       .venv\Scripts\python -m bfmeport setup
-       .venv\Scripts\python -m bfmeport phone
+To get it, sign in to GitHub, open the newest green run of
+[Windows converter](https://github.com/Sausagerolls/bfme2-mobile/actions/workflows/windows.yml) and download `BFME-Converter-Windows`.
+Unzip the whole folder and start *BFME Converter*. Windows may warn that it does not know the program: choose *More info* > *Run anyway*.
+Or build it yourself with Python 3.12 and Git: `python converter/build_windows.py` makes it in `out\windows`.
 
-   This makes `out\phone` with the folders `bfme2` and `rotwk`. Rename `phone` to `game`.
-3. **Install the app.** Unzip the download. Install iTunes and iCloud from Apple's website, not from the Microsoft Store, and
-   [Sideloadly](https://sideloadly.io). Plug in the iPhone, drop `bfme-iphone.ipa` on Sideloadly, enter your Apple Account and
-   press Start. On the phone, turn on Settings > Privacy & Security > Developer Mode, and approve your account under
-   Settings > General > VPN & Device Management.
-4. **Copy the game files.** Open the app once and close it. In iTunes, select the phone, open *File Sharing*, choose BFME II
-   and drag the `game` folder onto its list. Then open the app again.
+**The iPhone app, step by step.** You need a free GitHub account and a free Apple Account.
 
-With a free account, repeat step 3 every 7 days with the same file. Your saved games and game files stay, as long as you do not
+1. Press *Fork* at the top of this page. In your fork, open *Actions*, allow workflows, choose *Build my iPhone app* and press
+   *Run workflow*. After about half an hour, open the finished run, download `bfme-iphone` within a day and unzip it. It holds no
+   game files. Do not share it: Apple's licence does not allow that, and while it is there, other people who are signed in to
+   GitHub can also download it from a public fork. Delete it from the run once you have it.
+2. Install iTunes and iCloud from Apple's website, not from the Microsoft Store, and [Sideloadly](https://sideloadly.io). Plug in the
+   iPhone, drop `bfme-iphone.ipa` on Sideloadly, enter your Apple Account and press Start. On the phone, turn on Settings >
+   Privacy & Security > Developer Mode, and approve your account under Settings > General > VPN & Device Management.
+3. The converter now sees the app. Press *Copy the game*.
+
+With a free account, repeat step 2 every 7 days with the same file. Your saved games and game files stay, as long as you do not
 delete the app.
 
 ## Leaving the app during a battle
@@ -210,10 +209,10 @@ the app's Documents folder.
 
 ## Android
 
-On a Mac, use BFME Converter (above), or `python3 -m bfmeport convert --to android --source <your games> --device <phone>`,
+Use BFME Converter (above). On a Mac you can also run `python3 -m bfmeport convert --to android --source <your games> --device <phone>`,
 with the phone's name from `python3 -m bfmeport android-phones --get`. An app made on one computer can only be updated from that computer.
 
-By hand on Windows, it needs the Android NDK r28c in `toolchain/ndk`, the Android SDK (platform-tools,
+By hand on Windows, without the converter, it needs the Android NDK r28c in `toolchain/ndk`, the Android SDK (platform-tools,
 build-tools 36, platform 36) in `toolchain/sdk` and a JDK 17 in `toolchain/jdk`.
 
     python -m bfmeport phone            # prepare your game files

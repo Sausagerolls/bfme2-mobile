@@ -89,8 +89,12 @@ def godot() -> Path:
     return path
 
 
+# OpenBFME marks its pictures for Git LFS but stores them whole, and a small Git has no LFS
+NO_LFS = ("-c", "filter.lfs.process=", "-c", "filter.lfs.smudge=", "-c", "filter.lfs.required=false")
+
+
 def git(*args, cwd: Path) -> str:
-    p = subprocess.run(["git", "-c", "core.longpaths=true", *args], cwd=cwd, capture_output=True, text=True)
+    p = subprocess.run(["git", "-c", "core.longpaths=true", *NO_LFS, *args], cwd=cwd, capture_output=True, text=True)
     if p.returncode:
         raise BuildError(f"git {args[0]} failed: {p.stderr.strip()}")
     return p.stdout.strip()

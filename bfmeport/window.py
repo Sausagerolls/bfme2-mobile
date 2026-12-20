@@ -263,6 +263,7 @@ class Window:
                              "The Rise of the Witch-king (2.01), in English and without mods.")
         for w in (*self.choice.winfo_children(), *self.list.winfo_children()):
             w.destroy()
+        self.choice.configure(height=1)                # an emptied frame keeps its old height otherwise
         if len(self.phones) > 1:
             names = {f"{p['name']} ({p['id'][-6:]})": p["id"] for p in self.phones}
             self.label(self.choice, "Phone", "Strong.TLabel", pady=(14, 2))
