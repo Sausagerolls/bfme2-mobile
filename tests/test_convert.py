@@ -114,13 +114,23 @@ class Languages(unittest.TestCase):
         self.assertEqual(md5["bfme2/lang/englishaudio.big"], "c")
         self.assertIsNone(md5["bfme2/lang/dutch.big"])
 
+    def test_missing_shared_speech_is_named(self):
+        policy = {**self.POLICY, "languages": {"dutch": [{"path": "lang/Dutch.big", "md5": "j", "size": 2}]}}
+        root = Path(tempfile.mkdtemp())
+        for name in ("ini.big", "gi.dat", "lang/dutch.big", "lang/dutchpatch105.big"):
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_bytes(b"x" * {"ini.big": 3}.get(name, 2))
+        _, problems = plan_files("bfme2", on_disk(root), policy)
+        self.assertEqual(problems, ["The Battle for Middle-earth II 1.06 (Dutch): lang/englishaudio.big is missing"])
+
     def test_the_real_lists_are_the_engines(self):
         """bfmeport/retail-archives is a copy of OpenBFME's lists at the pinned commit."""
         engine = Path(__file__).resolve().parent.parent / "openbfme/engine/data/retail-archives"
         if not engine.is_dir():
             self.skipTest("no OpenBFME checkout")
         for f in engine.glob("*.json"):
-            self.assertEqual((POLICY_COPY / f.name).read_bytes(), f.read_bytes(), f.name)
+            # a Windows checkout may have CRLF line endings
+            self.assertEqual((POLICY_COPY / f.name).read_bytes().replace(b"\r\n", b"\n"), f.read_bytes().replace(b"\r\n", b"\n"), f.name)
         self.assertIn("german", load_policy("rotwk")["languages"])
 
 

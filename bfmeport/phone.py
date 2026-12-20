@@ -78,8 +78,9 @@ def localize(policy: dict, disk: dict) -> tuple[dict, str]:
         if stem in ("", "english"):
             archives.append(a)
             continue
-        if audio and not voice and " " in language and a["path"].lower() in disk:
-            archives.append(a)                    # EnglishAudio.big is shared by several languages
+        own = policy.get("languages", {}).get(stem)
+        if audio and not voice and " " in language and (a["path"].lower() in disk or (own and not any("audio" in k["path"].lower() for k in own))):
+            archives.append(a)                    # EnglishAudio.big is shared by several languages, Dutch for one
             continue
         capital = a["path"][5] == "E"
         path = a["path"][:5] + (stem.capitalize() if capital else stem) + a["path"][12:]
