@@ -33,7 +33,7 @@ class Needs(unittest.TestCase):
             return missing(window.iphone_needs({**IPHONE, **change}))
         self.assertEqual(ask(), [])
         self.assertEqual(ask(developer_mode=False), [])
-        self.assertEqual(ask(app=""), ["1. Get the app", "2. Put it on the phone"])
+        self.assertEqual(ask(app=""), ["1. Get the app", "2. Put it on the device"])
         self.assertEqual(ask(state="untrusted"), ["Trust this PC"])
         self.assertEqual(ask(system="15.8"), ["A newer iOS"])
         self.assertEqual(window.iphone_needs(None, "no driver")[0]["action"], "itunes")

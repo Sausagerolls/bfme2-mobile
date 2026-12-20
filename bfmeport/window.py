@@ -24,7 +24,7 @@ HIDDEN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 OK, MISSING, ADVICE = "ok", "missing", "advice"
 GOALS = {
     "android": ("Play on my Android phone", "Builds the game on this PC and installs it by cable. Free, and no account is needed."),
-    "iphone": ("Play on my iPhone", "Helps you get the app onto the phone, then copies the game by cable. A free Apple Account is enough."),
+    "iphone": ("Play on my iPhone or iPad", "Helps you get the app onto the device, then copies the game by cable. A free Apple Account is enough."),
 }
 
 
@@ -62,14 +62,14 @@ def android_needs(accepted: bool, phone: dict | None, problem: str = "", getting
 
 def iphone_needs(phone: dict | None, problem: str = "", today: date | None = None) -> list[dict]:
     if problem:
-        return [need("Apple's phone driver", problem, button="Get iTunes", action="itunes")]
-    out = [need("Apple's phone driver", "Installed", OK)]
+        return [need("Apple's device driver", problem, button="Get iTunes", action="itunes")]
+    out = [need("Apple's device driver", "Installed", OK)]
     if phone is None:
         return out + [need("Your iPhone or iPad", "Plug it in with a cable, unlock it and tap Trust. It appears here by itself.")]
     if phone["state"] == "locked":
-        return out + [need("Unlock the phone", "It must be unlocked the first time it meets this PC.")]
+        return out + [need("Unlock the device", "It must be unlocked the first time it meets this PC.")]
     if phone["state"] != "device":
-        return out + [need("Trust this PC", "Unlock the phone and tap Trust. If it does not ask, unplug it and plug it in again.")]
+        return out + [need("Trust this PC", "Unlock the device and tap Trust. If it does not ask, unplug it and plug it in again.")]
     if int((phone["system"].split(".")[0] or "0")) < 16:
         return out + [need("A newer iOS", f"{phone['name']} has iOS {phone['system']}. The game needs iOS 16 or later.")]
     out.append(need(phone["name"], f"iOS {phone['system']}, connected", OK))
@@ -78,10 +78,10 @@ def iphone_needs(phone: dict | None, problem: str = "", today: date | None = Non
             need("1. Get the app", "Did someone install the game for you with a Mac? Use “BFME II.ipa” from the folder “BFME II renewal” it made, and skip to step 2. "
                  "Otherwise: Apple only allows this on a Mac, so one at GitHub does it, free. In your own fork: Actions > Build my iPhone app > Run workflow. "
                  "After about half an hour, download bfme-iphone from the finished run and unzip it.", button="Open GitHub", action="fork"),
-            need("2. Put it on the phone", "Install Sideloadly, with iTunes and iCloud from Apple's website. Drop bfme-iphone.ipa on it, enter your Apple Account and press Start. "
+            need("2. Put it on the device", "Install Sideloadly, with iTunes and iCloud from Apple's website. Drop bfme-iphone.ipa on it, enter your Apple Account and press Start. "
                  "This step ticks itself off.", button="Sideloadly", action="sideloadly"),
         ]
-    out.append(need("The app", f"BFME II is on the phone, as {phone['app']}", OK))
+    out.append(need("The app", f"BFME II is on the device, as {phone['app']}", OK))
     if phone.get("until"):
         left = (date.fromisoformat(phone["until"]) - (today or date.today())).days
         when = date.fromisoformat(phone["until"]).strftime("%d %B %Y").lstrip("0")
@@ -93,7 +93,7 @@ def iphone_needs(phone: dict | None, problem: str = "", today: date | None = Non
             out.append(need("Renewal", f"The app opens until {when}" + (f", {left} days from now. " if left > 1 else ". Renew it soon. ") + steps,
                             ADVICE, button="Sideloadly", action="sideloadly"))
     if not phone["developer_mode"]:
-        out.append(need("Developer Mode", "The app will not open without it. On the phone: Settings > Privacy & Security > Developer Mode, at the bottom.", ADVICE))
+        out.append(need("Developer Mode", "The app will not open without it. On the device: Settings > Privacy & Security > Developer Mode, at the bottom.", ADVICE))
     return out
 
 
@@ -291,7 +291,7 @@ class Window:
         self.choice.configure(height=1)                # an emptied frame keeps its old height otherwise
         if len(self.phones) > 1:
             names = {f"{p['name']} ({p['id'][-6:]})": p["id"] for p in self.phones}
-            self.label(self.choice, "Phone", "Strong.TLabel", pady=(14, 2))
+            self.label(self.choice, "Device", "Strong.TLabel", pady=(14, 2))
             box = ttk.Combobox(self.choice, values=list(names), state="readonly", width=44)
             box.set(next((n for n, i in names.items() if i == self.device.get()), ""))
             box.bind("<<ComboboxSelected>>", lambda _: (self.device.set(names[box.get()]), self.judge()))
@@ -508,9 +508,9 @@ class Window:
         self.clear()
         page = self.ttk.Frame(self.body, padding=28)
         page.pack(fill="both", expand=True)
-        self.label(page, "BFME II is on your phone", "Title.TLabel", pady=(0, 14))
+        self.label(page, "BFME II is on your " + ("iPhone or iPad" if self.goal.get() == "iphone" else "phone"), "Title.TLabel", pady=(0, 14))
         if self.goal.get() == "iphone":
-            notes = ["Open BFME II on the phone. If it says the developer is not trusted, go to Settings > General > VPN & Device Management, tap your Apple Account and choose Trust.",
+            notes = ["Open BFME II on the device. If it says the developer is not trusted, go to Settings > General > VPN & Device Management, tap your Apple Account and choose Trust.",
                      "With a free account, Apple stops the app from opening after 7 days. Install the same .ipa file again with Sideloadly: the game and your saved games stay.",
                      "Do not delete the app to renew it. That would delete the game files and your saved games too."]
         else:

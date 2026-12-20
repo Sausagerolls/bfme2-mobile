@@ -39,7 +39,7 @@ enum Goal: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .iphone: "Play on my iPhone"
+        case .iphone: "Play on my iPhone or iPad"
         case .android: "Play on my Android phone"
         case .mac: "Play on this Mac"
         case .ipa: "Save an .ipa file"
@@ -254,14 +254,14 @@ enum Checks {
         if goal == .android, out.allSatisfy({ $0.state != .missing }) { out += android }
         if goal == .iphone, out.allSatisfy({ $0.state != .missing }) {
             out.append(teams.isEmpty
-                ? Need(id: "account", title: "Your Apple Account in Xcode", detail: "In Xcode, open Settings > Accounts, press + and sign in with the account you use on your iPhone. It is free, and no developer membership is needed.",
+                ? Need(id: "account", title: "Your Apple Account in Xcode", detail: "In Xcode, open Settings > Accounts, press + and sign in with the account you use on your iPhone or iPad. It is free, and no developer membership is needed.",
                        state: .missing, button: "Open Xcode", action: openXcode)
                 : Need(id: "account", title: "Apple Account", detail: "Signed in to Xcode", state: .ok))
             if let phone {
                 if !phone.paired {
                     out.append(Need(id: "phone", title: "Trust this Mac", detail: "Unlock \(phone.name) and tap Trust.", state: .missing))
                 } else if !phone.developerMode {
-                    out.append(Need(id: "phone", title: "Developer Mode on \(phone.name)", detail: "On the phone: Settings > Privacy & Security > Developer Mode, at the bottom. Turn it on and restart the phone.", state: .missing))
+                    out.append(Need(id: "phone", title: "Developer Mode on \(phone.name)", detail: "On the device: Settings > Privacy & Security > Developer Mode, at the bottom. Turn it on and restart the device.", state: .missing))
                 } else if phone.system.compare("16.0", options: .numeric) == .orderedAscending {
                     out.append(Need(id: "phone", title: "A newer iOS", detail: "\(phone.name) has iOS \(phone.system). The game needs iOS 16 or later.", state: .missing))
                 } else {
@@ -273,7 +273,7 @@ enum Checks {
         }
         if goal == .ipa {
             out.append(Need(id: "installer", title: "An installer such as AltStore",
-                            detail: "The file cannot be opened on an iPhone by itself. If you have no installer yet, \u{201C}Play on my iPhone\u{201D} is easier.",
+                            detail: "The file cannot be opened on an iPhone or iPad by itself. If you have no installer yet, \u{201C}Play on my iPhone or iPad\u{201D} is easier.",
                             state: .advice, button: "altstore.io", action: { open("https://altstore.io") }))
         }
         return out + [space(workspace, goal, firstTime)]

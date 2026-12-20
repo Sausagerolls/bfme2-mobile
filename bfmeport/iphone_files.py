@@ -1,4 +1,4 @@
-"""Find iPhones and copy the game files into the app over the cable, on any computer.
+"""Find iPhones and iPads and copy the game files into the app over the cable, on any computer.
 
 Used on Windows, where Xcode's own tools do not exist. It needs pymobiledevice3 and Apple's phone driver, which comes with iTunes."""
 from __future__ import annotations
@@ -10,7 +10,7 @@ from .errors import BuildError
 
 FOLDER = "/Documents/game"
 BLOCK = 4 << 20
-ITUNES = "Windows cannot talk to iPhones yet. Install iTunes from Apple's website, then plug the phone in again."
+ITUNES = "Windows cannot talk to iPhones and iPads yet. Install iTunes from Apple's website, then plug the device in again."
 
 
 def our_app(apps: dict) -> str:

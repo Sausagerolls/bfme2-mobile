@@ -238,7 +238,7 @@ struct Working: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(model.goal == .iphone ? "Putting the game on your iPhone" : model.goal == .android ? "Putting the game on your phone" : "Making your game").font(.title2.bold())
+                Text(model.goal == .iphone ? "Putting the game on your iPhone or iPad" : model.goal == .android ? "Putting the game on your phone" : "Making your game").font(.title2.bold())
                 Text("The first time takes longest, because the tools are downloaded and the engine is built. You can use the Mac meanwhile."
                     + (model.goal == .iphone ? " Keep the phone plugged in and unlocked. If the Mac asks for your password to sign the app, choose Always Allow." : "")
                     + (model.goal == .android ? " Keep the phone plugged in. If it asks whether to install or check the app, allow it." : ""))
@@ -283,7 +283,7 @@ struct Finished: View {
 
     private var title: String {
         switch model.goal {
-        case .iphone: "BFME II is on your iPhone"
+        case .iphone: "BFME II is on your iPhone or iPad"
         case .android: "BFME II is on your Android phone"
         case .mac: "Your Mac app is ready"
         case .ipa: "Your .ipa file is ready"
@@ -295,11 +295,11 @@ struct Finished: View {
         case .iphone:
             var out: [(String, String)] = []
             if model.result["trust"] as? Bool == true {
-                out.append(("hand.raised", "One last step on the phone: open Settings > General > VPN & Device Management, tap your Apple Account and choose Trust. Then open BFME II."))
+                out.append(("hand.raised", "One last step on the device: open Settings > General > VPN & Device Management, tap your Apple Account and choose Trust. Then open BFME II."))
             } else if model.result["opened"] as? Bool == true {
-                out.append(("play", "The game is opening on your phone now. The first start takes a little longer."))
+                out.append(("play", "The game is opening on your device now. The first start takes a little longer."))
             } else {
-                out.append(("play", "Open BFME II on your phone. If it says the developer is not trusted, go to Settings > General > VPN & Device Management, tap your Apple Account and choose Trust."))
+                out.append(("play", "Open BFME II on your device. If it says the developer is not trusted, go to Settings > General > VPN & Device Management, tap your Apple Account and choose Trust."))
             }
             let until = (model.result["until"] as? String).flatMap { try? Date($0, strategy: .iso8601.year().month().day()) }
             let date = until.map { $0.formatted(date: .long, time: .omitted) }
@@ -325,7 +325,7 @@ struct Finished: View {
         case .ipa:
             return [
                 ("iphone", "AltStore: on this Mac, hold Option, click the AltServer icon in the menu bar, choose Sideload .ipa and pick the file. Use a cable, as it is large."),
-                ("film", "The cutscenes are in a separate folder, because AltStore cannot open files over 4 GB. The game works without them. To add them, open the game once, then select your iPhone in Finder, open Files and drag the \u{201C}videos\u{201D} folder onto BFME II."),
+                ("film", "The cutscenes are in a separate folder, because AltStore cannot open files over 4 GB. The game works without them. To add them, open the game once, then select your iPhone or iPad in Finder, open Files and drag the \u{201C}videos\u{201D} folder onto BFME II."),
             ]
         }
     }

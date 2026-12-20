@@ -347,7 +347,7 @@ def expiry(app: Path):
     return min(dates) if dates else None
 
 
-RENEW = """How to renew BFME II on your iPhone
+RENEW = """How to renew BFME II on your iPhone or iPad
 
 The app on the phone has the identifier {bundle}.
 {until}
@@ -426,13 +426,13 @@ def steps(to: str) -> list[dict]:
     if to == "check":
         return [{"id": "check", "title": "Check your game files"}]
     if to == "iphone-files":
-        return [{"id": i, "title": t} for i, t in (("check", "Check your game files"), ("games", "Copy the game to your iPhone"), ("finish", "Finish"))]
+        return [{"id": i, "title": t} for i, t in (("check", "Check your game files"), ("games", "Copy the game to your iPhone or iPad"), ("finish", "Finish"))]
     names = [("check", "Check your game files"), ("tools", "Get the build tools"), ("engine-own", "Build the engine")]
     if to == "android":
         names.insert(2, ("android-tools", "Get Android's build tools"))
         names.append(("engine-android", "Build the engine for Android"))
     elif to != "mac":
-        names.append(("engine-ios", "Build the engine for iPhone"))
+        names.append(("engine-ios", "Build the engine for iPhone and iPad"))
     names.append(("app", "Build the app"))
     if to in ("iphone", "android"):
         name = "iPhone" if to == "iphone" else "phone"
@@ -452,11 +452,11 @@ def run(a) -> dict:
     if a.to in ("ipa", "mac") and (a.dest is None or not a.dest.is_dir()):
         raise BuildError("Choose a folder to save to")
     if a.to == "iphone" and not (a.device and a.team):
-        raise BuildError("Choose an iPhone and an Apple Account")
+        raise BuildError("Choose an iPhone or iPad, and an Apple Account")
     if a.to == "android" and not a.device:
         raise BuildError("Choose an Android phone")
     if a.to == "iphone-files" and not a.device:
-        raise BuildError("Choose an iPhone")
+        raise BuildError("Choose an iPhone or iPad")
     if WINDOWS and a.to in ("iphone", "ipa", "mac"):
         raise BuildError("Apple only allows this on a Mac")
     tell("plan", steps=steps(a.to))
