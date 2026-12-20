@@ -203,6 +203,26 @@ def to_mac(files: list[dict], out: Path, dest: Path) -> dict:
     return {"path": str(final)}
 
 
+def pack(ipa, app: Path) -> None:
+    for p in sorted(app.rglob("*")):
+        if p.is_file():
+            with open(p, "rb") as f:
+                ipa.add(f"Payload/{app.name}/{p.relative_to(app).as_posix()}", f, 0o755 if os.access(p, os.X_OK) else 0o644)
+
+
+def empty_ipa(out: Path) -> dict:
+    """The iPhone app without any game files, for an installer that signs it: what GitHub builds for players with a Windows PC."""
+    from .app import game_files
+    from .ipa import Ipa
+    app, final = build_ios_app(out), out / "bfme-iphone.ipa"
+    found = game_files(p.relative_to(app).as_posix() for p in app.rglob("*"))
+    if found:
+        raise BuildError("\n".join(found))
+    with Ipa(final) as ipa:
+        pack(ipa, app)
+    return {"ipa": str(final), "bytes": final.stat().st_size}
+
+
 def to_ipa(files: list[dict], out: Path, dest: Path) -> dict:
     from .ipa import Ipa
     app = build_ios_app(out)
@@ -214,10 +234,7 @@ def to_ipa(files: list[dict], out: Path, dest: Path) -> dict:
     progress = Progress(sum(f["size"] for f in files))
     try:
         with Ipa(part) as ipa:
-            for p in sorted(app.rglob("*")):
-                if p.is_file():
-                    with open(p, "rb") as f:
-                        ipa.add(f"Payload/{app.name}/{p.relative_to(app).as_posix()}", f, 0o755 if os.access(p, os.X_OK) else 0o644)
+            pack(ipa, app)
             for f in games:
                 ipa.add(f"Payload/{app.name}/game/{f['dst']}", Checked(f), 0o644, progress)
         os.replace(part, final)

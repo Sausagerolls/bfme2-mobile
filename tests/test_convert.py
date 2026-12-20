@@ -11,7 +11,7 @@ from unittest import mock
 
 from bfmeport import install_android
 from bfmeport.app import explain
-from bfmeport.convert import Checked, batches, find_games, steps, to_android
+from bfmeport.convert import Checked, batches, empty_ipa, find_games, steps, to_android
 from bfmeport.errors import BuildError, InstallError
 from bfmeport.ipa import BLOCK, Ipa, TooLarge
 
@@ -152,6 +152,21 @@ esac
         (self.root / "other").touch()
         with self.assertRaisesRegex(BuildError, "another computer"):
             to_android(self.files, self.root, "S1")
+
+
+class EmptyApp(unittest.TestCase):
+    def test_the_app_is_packed_and_game_files_are_refused(self):
+        with tempfile.TemporaryDirectory() as t:
+            app = Path(t) / "bfme.app"
+            (app / "Frameworks").mkdir(parents=True)
+            (app / "bfme").write_bytes(b"program")
+            (app / "bfme").chmod(0o755)
+            with mock.patch("bfmeport.convert.build_ios_app", lambda out: app):
+                with zipfile.ZipFile(empty_ipa(Path(t))["ipa"]) as z:
+                    self.assertEqual(z.namelist(), ["Payload/bfme.app/bfme"])
+                (app / "INI.big").write_bytes(INI)
+                with self.assertRaisesRegex(BuildError, "game file in the app"):
+                    empty_ipa(Path(t))
 
 
 class Plan(unittest.TestCase):

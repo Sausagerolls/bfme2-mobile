@@ -45,6 +45,36 @@ and saved games stay. The `.ipa` leaves the cutscenes in a separate folder, beca
 
 What it makes contains your game files, so do not share it. The rest of this page is for doing the same by hand.
 
+## An iPhone with a Windows PC
+
+Apple only allows the app to be built on a Mac, so a Mac at GitHub builds it and your PC does the rest. New, and not yet tried
+from start to end on a PC. You need a free GitHub account, a free Apple Account and about 20 GB free on the PC.
+
+1. **Build the app.** Press *Fork* at the top of this page. In your fork, open *Actions*, allow workflows, choose
+   *Build my iPhone app* and press *Run workflow*. After about half an hour, open the finished run and download
+   `bfme-iphone` within a day. It holds no game files. Do not share it: Apple's licence does not allow that, and while
+   it is there, other people who are signed in to GitHub can also download it from a public fork. Delete it from the run
+   once you have it.
+2. **Prepare the game files** on the PC with the installed games (Python 3.12 and Git needed):
+
+       git clone https://github.com/Sausagerolls/bfme2-mobile.git
+       cd bfme2-mobile
+       py -3.12 -m venv .venv
+       .venv\Scripts\python -m pip install -r requirements.txt
+       .venv\Scripts\python -m bfmeport setup
+       .venv\Scripts\python -m bfmeport phone
+
+   This makes `out\phone` with the folders `bfme2` and `rotwk`. Rename `phone` to `game`.
+3. **Install the app.** Unzip the download. Install iTunes and iCloud from Apple's website, not from the Microsoft Store, and
+   [Sideloadly](https://sideloadly.io). Plug in the iPhone, drop `bfme-iphone.ipa` on Sideloadly, enter your Apple Account and
+   press Start. On the phone, turn on Settings > Privacy & Security > Developer Mode, and approve your account under
+   Settings > General > VPN & Device Management.
+4. **Copy the game files.** Open the app once and close it. In iTunes, select the phone, open *File Sharing*, choose BFME II
+   and drag the `game` folder onto its list. Then open the app again.
+
+With a free account, repeat step 3 every 7 days with the same file. Your saved games and game files stay, as long as you do not
+delete the app.
+
 ## Leaving the app during a battle
 
 Phones close apps in the background to get memory back. The battle is therefore saved when you leave the app, and if the phone
