@@ -84,6 +84,17 @@ PATCHES = {
     # After a phone call or another app, Godot starts the sound again before iOS allows it, and does not try again. Godot does
     # listen for the end of an interruption: once the app is active, tell it of one.
     "GodotDevice/GodotGameAudio.cpp": [("#include <cstring>\n", "#include <cstring>\n" + IOS_SOUND)],
+    # Carts, riders and great birds lean with the ground. That is worked out from the pose's matrix, but on level ground the pose
+    # only carries an angle and the matrix says "facing east": they were all drawn that way, whichever way they went.
+    "GameClient/DrawablePhysics.cpp": [(
+        "void Drawable::applyPhysicsXform(const ObjectSnapshot &rec, const RenderInterpolation::Pose &pose)\n{\n",
+        "void Drawable::applyPhysicsXform(const ObjectSnapshot &rec, const RenderInterpolation::Pose &given)\n{\n"
+        "	RenderInterpolation::Pose pose = given;\n"
+        "	if (pose.zRotation)\n	{\n"
+        "		const float c = std::cos(pose.angle), s = std::sin(pose.angle);\n"
+        "		const float turned[9] = { c, -s, 0, s, c, 0, 0, 0, 1 };\n"
+        "		std::memcpy(pose.basis, turned, sizeof(pose.basis));\n	}\n",
+    )],
     # With something selected, a tap on one of your own units or buildings that would only walk there, or only move a rally
     # point, selects it instead. A PC has a second mouse button for that. Repairing, entering and so on still work.
     "GameClient/MessageStream/SelectionXlat.cpp": [(
