@@ -286,7 +286,7 @@ def build_ios_app(out: Path, team: str = "", bundle: str = PACKAGE, device: str 
         # iCloud, for saved games shared between the player's devices (phone/cloud_saves.gd). A paid account gets it, and
         # Xcode makes the container; a free account cannot have iCloud, and the app is built without it
         asked = plistlib.loads(wishes.read_bytes())
-        asked.update(ICLOUD(bundle))
+        asked.update(icloud_wishes(bundle))
         wishes.write_bytes(plistlib.dumps(asked))
     data = out / ("dd-signed" if team else "dd-unsigned")
     where = [f"id={device}", "-allowProvisioningUpdates", "-allowProvisioningDeviceRegistration"] if team else ["generic/platform=iOS", "CODE_SIGNING_ALLOWED=NO"]
@@ -299,8 +299,8 @@ def build_ios_app(out: Path, team: str = "", bundle: str = PACKAGE, device: str 
         if not p.returncode:
             break
         asked = plistlib.loads(wishes.read_bytes())
-        if team and re.search(r"icloud|ubiquity", text, re.I) and any(k in asked for k in ICLOUD(bundle)):
-            for k in ICLOUD(bundle):              # an account that may not have iCloud: do without
+        if team and re.search(r"icloud|ubiquity", text, re.I) and any(k in asked for k in icloud_wishes(bundle)):
+            for k in icloud_wishes(bundle):              # an account that may not have iCloud: do without
                 asked.pop(k, None)
         elif team and re.search("increased.memory", text, re.I) and asked.pop("com.apple.developer.kernel.increased-memory-limit", None) is not None:
             pass                                  # an account that may not ask for more memory: do without

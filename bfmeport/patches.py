@@ -164,6 +164,19 @@ PATCHES = {
         "				const int order = m_commands.evaluateContextCommand(newMine, newMine->getPosition(), EvaluateType::EvaluateOnly);\n"
         "				return order != 0 && order != MSG_DO_MOVETO && order != MSG_SET_RALLY_POINT;\n",
     )],
+    # A saved battle is loaded into a fresh copy of its map, whose first frame starts the mission's opening cutscene: no
+    # input, letterbox bars. The save's own state then replaces that frame, but the cutscene's requests were still queued
+    # and reached the screen afterwards, leaving a battle with no buttons and no control. Drop them with the frame.
+    "GodotDevice/GodotGameWorldSave.cpp": [(
+        '	report["stops"] = stops;\n',
+        '	report["stops"] = stops;\n'
+        "	if (m_saveLoad->mode() == CommandLogLoad::Mode::Snapshot)\n	{\n"
+        "		m_game->takeScriptRequests();\n"
+        "		m_pendingScriptRequests.clear();\n"
+        "		m_pendingScriptAudio.clear();\n"
+        "		m_untakenScriptRequests = Array();\n"
+        "		m_scriptView.reset();\n	}\n",
+    )],
     # The ring of buttons over a building takes its width from the screen's width and its height from the height, for a 4:3
     # screen; on a wide one the buttons come out flat. Keep the width and make them round. The ring also stays on the screen:
     # a fortress's menus are so large that their top buttons, Back among them, were beyond its edge.
