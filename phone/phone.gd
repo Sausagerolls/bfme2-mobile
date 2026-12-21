@@ -152,11 +152,13 @@ func _notification(what: int) -> void:
 
 
 ## Start on OpenBFME's low graphics preset: smaller textures, fewer effects. The player can change it in Options.
+## iPhones and iPads start at 30 frames a second: an even 30 looks smoother than an uneven 40 to 60, and keeps them cooler.
 static func first_settings(file: String, whole_screen: bool) -> void:
 	if FileAccess.file_exists(file):
 		return
 	var c := ConfigFile.new()
-	var start := {"window_mode": "borderless" if whole_screen else "windowed", "preset": "low", "probe": "low", "render_scale": 0.7, "scaler": "bilinear", "max_fps": 60}
+	var start := {"window_mode": "borderless" if whole_screen else "windowed", "preset": "low", "probe": "low", "render_scale": 0.7, "scaler": "bilinear",
+		"max_fps": 30 if OS.has_feature("ios") else 60}
 	for k in start:
 		c.set_value("display", k, start[k])
 	c.save(file)
