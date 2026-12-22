@@ -177,6 +177,52 @@ PATCHES = {
         "		m_untakenScriptRequests = Array();\n"
         "		m_scriptView.reset();\n	}\n",
     )],
+    # Some walk-on bridges name walkway meshes their model does not have (the Blue Mountains bridge: WallBoundsMesh P1 and
+    # RampMesh1/2 R1/R2, while BMBridge.w3d holds only the bridge and its cliffs). OpenBFME then saw a solid block and no unit
+    # would set foot on it. In that case the bridge's own geometry box becomes its walkway: one ramp along its length whose
+    # ends meet the ground, nearly flat at the top of the box.
+    "GameClient/DrawableWallMeshes.cpp": [(
+        '#include "GameLogic/Object/PristinePose.h"\n',
+        '#include "GameLogic/Object/PristinePose.h"\n#include "GameLogic/Object/ObjectGeometry.h"\n',
+    ), ("#include <algorithm>\n", "#include <algorithm>\n#include <set>\n#include <string>\n"
+        "std::set<std::string> &bfmeportWalkways() { static std::set<std::string> names; return names; }\n"
+        "bool bfmeportIsWalkway(const std::string &name) { return bfmeportWalkways().count(name) != 0; }\n"), (
+        "		return !out.walls.empty() || !out.ramps.empty() || !out.raised.empty();\n",
+        "		if (out.walls.empty() && out.ramps.empty() && out.raised.empty() && !data->m_wallBoundsMesh.empty() && reportMissing)\n"
+        "		{\n"
+        "			std::vector<ObjectGeometry::Shape> shapes;\n"
+        "			try { shapes = ObjectGeometry::shapesOf(tt); } catch (const std::exception &) {}\n"
+        "			if (!shapes.empty() && shapes[0].type == ObjectGeometry::SHAPE_BOX)\n"
+        "			{\n"
+        "				const ObjectGeometry::Shape &b = shapes[0];\n"
+        "				const float top = b.offsetZ + b.height, x0 = b.offsetX - b.majorRadius, x1 = b.offsetX + b.majorRadius;\n"
+        "				const float y0 = b.offsetY - b.minorRadius, y1 = b.offsetY + b.minorRadius;\n"
+        "				const Coord3D p00{ x0, y0, top - 0.5f }, p01{ x0, y1, top - 0.5f }, p10{ x1, y0, top }, p11{ x1, y1, top };\n"
+        "				PathfindWallTriangle t1, t2;\n"
+        "				t1.v[0] = p00; t1.v[1] = p10; t1.v[2] = p11;\n"
+        "				t2.v[0] = p00; t2.v[1] = p11; t2.v[2] = p01;\n"
+        "				out.ramps.push_back({ t1, t2 });\n"
+        "				bfmeportWalkways().insert(tt.getName());\n"
+        "			}\n"
+        "		}\n"
+        "		return !out.walls.empty() || !out.ramps.empty() || !out.raised.empty();\n",
+    )],
+    # A save holds the pathfinding grid as it was. One made before the bridge fix above keeps such a bridge blocked, so after a
+    # load those bridges are taken off the grid and put back, which builds their walkway.
+    "GameClient/LiveGame.cpp": [(
+        '#include "GameLogic/Object/Object.h"\n',
+        '#include "GameLogic/Object/Object.h"\n#include "GameLogic/AI/AIWorld.h"\n#include "Common/Thing/ThingTemplate.h"\n'
+        'bool bfmeportIsWalkway(const std::string &name);\n',
+    ), (
+        "\tstd::string undo;\n",
+        "\tif (ok && m_logic->aiWorld())\n\t{\n"
+        "\t\tfor (Object *o = m_logic->getFirstObject(); o; o = o->getNextObject())\n\t\t{\n"
+        "\t\t\tconst ThingTemplate *tt = o->getTemplate();\n"
+        "\t\t\tif (tt && bfmeportIsWalkway(tt->getFinalOverride()->getName()))\n\t\t\t{\n"
+        "\t\t\t\tm_logic->aiWorld()->removeObjectFromPathfindMap(*o);\n"
+        "\t\t\t\tm_logic->aiWorld()->addObjectToPathfindMap(*o);\n\t\t\t}\n\t\t}\n\t}\n"
+        "\tstd::string undo;\n",
+    )],
     # The ring of buttons over a building takes its width from the screen's width and its height from the height, for a 4:3
     # screen; on a wide one the buttons come out flat. Keep the width and make them round. The ring also stays on the screen:
     # a fortress's menus are so large that their top buttons, Back among them, were beyond its edge.
