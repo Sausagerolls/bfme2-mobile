@@ -223,6 +223,17 @@ PATCHES = {
         "\t\t\t\tm_logic->aiWorld()->addObjectToPathfindMap(*o);\n\t\t\t}\n\t\t}\n\t}\n"
         "\tstd::string undo;\n",
     )],
+    # A porter delivers the first upgrade on its own mask and then fades away. Units of a computer player also carry the
+    # hidden difficulty bonus (Upgrade_MediumAISinglePlayer and the like), so the two builders the Blue Mountains mission
+    # hands over from its allied player took that bonus to the nearest heroes and vanished, leaving no builder for the
+    # cave. The difficulty bonuses are not something a porter carries.
+    "GameLogic/Module/GiveUpgradeUpdate.cpp": [(
+        "		if (t && mask.test(t->getMaskBit())) return t; // RW 0x66F468\n",
+        "		if (t && mask.test(t->getMaskBit()))\n		{\n"
+        "			const std::string &n = t->getUpgradeName();\n"
+        "			const bool bonus = n.size() > 13 && (n.compare(n.size() - 14, 14, \"AISinglePlayer\") == 0 || n.compare(n.size() - 13, 13, \"AIMultiPlayer\") == 0);\n"
+        "			if (!bonus) return t; // RW 0x66F468\n		}\n",
+    )],
     # The ring of buttons over a building takes its width from the screen's width and its height from the height, for a 4:3
     # screen; on a wide one the buttons come out flat. Keep the width and make them round. The ring also stays on the screen:
     # a fortress's menus are so large that their top buttons, Back among them, were beyond its edge.
