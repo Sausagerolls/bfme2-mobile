@@ -180,7 +180,8 @@ PATCHES = {
     # Some walk-on bridges name walkway meshes their model does not have (the Blue Mountains bridge: WallBoundsMesh P1 and
     # RampMesh1/2 R1/R2, while BMBridge.w3d holds only the bridge and its cliffs). OpenBFME then saw a solid block and no unit
     # would set foot on it. In that case the bridge's own geometry box becomes its walkway: one ramp along its length whose
-    # ends meet the ground, nearly flat at the top of the box.
+    # ends meet the ground, nearly flat at the top of the box. Only for a piece that names both ramps, a crossing: castle
+    # tower upgrades, the Moria door and some wall ends also name a missing wall top, and they must stay solid.
     "GameClient/DrawableWallMeshes.cpp": [(
         '#include "GameLogic/Object/PristinePose.h"\n',
         '#include "GameLogic/Object/PristinePose.h"\n#include "GameLogic/Object/ObjectGeometry.h"\n',
@@ -188,7 +189,7 @@ PATCHES = {
         "std::set<std::string> &bfmeportWalkways() { static std::set<std::string> names; return names; }\n"
         "bool bfmeportIsWalkway(const std::string &name) { return bfmeportWalkways().count(name) != 0; }\n"), (
         "		return !out.walls.empty() || !out.ramps.empty() || !out.raised.empty();\n",
-        "		if (out.walls.empty() && out.ramps.empty() && out.raised.empty() && !data->m_wallBoundsMesh.empty() && reportMissing)\n"
+        "		if (out.walls.empty() && out.ramps.empty() && out.raised.empty() && !data->m_wallBoundsMesh.empty() && !data->m_rampMesh1.empty() && !data->m_rampMesh2.empty() && reportMissing)\n"
         "		{\n"
         "			std::vector<ObjectGeometry::Shape> shapes;\n"
         "			try { shapes = ObjectGeometry::shapesOf(tt); } catch (const std::exception &) {}\n"
