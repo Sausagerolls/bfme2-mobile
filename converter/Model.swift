@@ -16,6 +16,7 @@ final class Model: ObservableObject {
     @Published var page = Page.choose
     @Published var goal: Goal { didSet { UserDefaults.standard.set(goal.rawValue, forKey: "goal"); Task { await look() } } }
     @Published var source: URL? { didSet { UserDefaults.standard.set(source?.path, forKey: "source") } }
+    @Published var renewal = UserDefaults.standard.object(forKey: "renewal") as? Bool ?? true { didSet { UserDefaults.standard.set(renewal, forKey: "renewal") } }
     @Published var needs: [Need] = []
     @Published var phones: [Phone] = []
     @Published var phoneID = ""
@@ -51,6 +52,9 @@ final class Model: ObservableObject {
         }
         try? FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
     }
+
+    /// Renewal is a separate tool: github.com/Sausagerolls/renewal
+    static var hasRenewal: Bool { FileManager.default.isExecutableFile(atPath: NSHomeDirectory() + "/Library/Application Support/Renewal/renewal.py") }
 
     var phone: Phone? { phones.first { $0.id == phoneID } }
     var android: Android? { androids.first { $0.id == androidID } }
@@ -143,6 +147,7 @@ final class Model: ObservableObject {
         destination = nil
         if goal == .iphone {
             args += ["--device", phoneID, "--team", teamID]
+            if renewal, Model.hasRenewal { args.append("--renewal") }
             if let id = ProcessInfo.processInfo.environment["BFME_BUNDLE_ID"] { args += ["--bundle-id", id] }
         } else if goal == .android {
             args += ["--device", androidID]

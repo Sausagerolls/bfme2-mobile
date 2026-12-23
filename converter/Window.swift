@@ -71,6 +71,7 @@ struct Choose: View {
                     }
                     section("Your game files") { files }
                     if model.goal == .iphone && (model.phones.count > 1 || model.teams.count > 1) || model.goal == .android && model.androids.count > 1 { section("Use") { pickers } }
+                    if model.goal == .iphone { section("Afterwards") { renewal } }
                     section("What you need") {
                         VStack(alignment: .leading, spacing: 12) {
                             if model.needs.isEmpty { HStack { ProgressView().controlSize(.small); Text("Checking this Mac…").foregroundStyle(.secondary) } }
@@ -142,6 +143,18 @@ struct Choose: View {
             model.source = url
             return true
         } isTargeted: { over = $0 }
+    }
+
+    private var renewal: some View {
+        Toggle(isOn: $model.renewal) {
+            Text("Keep it from expiring with Renewal")
+            Group {
+                if Model.hasRenewal { Text("Renewal gets a copy of the app and installs it again before it expires.") }
+                else { Text("Needs [Renewal](https://github.com/Sausagerolls/renewal), a free tool for this Mac. Install it, then open this window again.") }
+            }
+            .font(.callout).foregroundStyle(.secondary)
+        }
+        .disabled(!Model.hasRenewal)
     }
 
     private var pickers: some View {
@@ -306,7 +319,7 @@ struct Finished: View {
             if model.team?.free ?? true {
                 out.append(("calendar", "With a free account, Apple stops the app from opening after 7 days\(date.map { ", on \($0)" } ?? ""). Plug the phone in and press Install here again: it is quick, and your saved games stay."))
             } else if let date {
-                out.append(("calendar", "The app opens until \(date). Before then, plug the phone in and press Install here again: it is quick, and your saved games stay."))
+                out.append(("calendar", model.result["renewal"] as? Bool == true ? "The app opens until \(date). Renewal has a copy and installs it again before then." : "The app opens until \(date). Before then, plug the phone in and press Install here again: it is quick, and your saved games stay."))
             }
             if model.result["icloud"] as? Bool == true {
                 out.append(("icloud", "Saved games are shared through iCloud with your other iPhones and iPads that have the game installed from this Mac, when they are signed in to the same iCloud account."))
