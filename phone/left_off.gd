@@ -1,5 +1,8 @@
 # Phones close apps in the background to get their memory back. The battle is therefore saved as the player leaves the app,
 # and the next start goes straight back to it, at the pause menu. GPL-3.0.
+#
+# Not when a newer saved game is there, such as one made on the player's other device and shared through iCloud
+# (cloud_saves.gd): then the battle left off becomes a saved game of its own, and the start stays at the main menu.
 extends Node
 
 const FILE := "left-off.obfmesave"
@@ -8,7 +11,10 @@ const PART := "left-off-part.obfmesave"
 const NAME := "Where you left off"
 
 var folder := OS.get_user_data_dir()
+var cloud: Node = null                          # cloud_saves.gd, when the app has iCloud
+var cloud_wait_ms := 20000                      # how long the start waits for iCloud's saves to arrive
 var resuming := false
+var _menu_since := -1
 var _looked := false
 var _due := 0.0
 
@@ -68,12 +74,33 @@ func _process(delta: float) -> void:
 		if _looked:
 			_remove(FILE)                     # that battle is over
 		elif game._shell != null and game._shell.is_booted() and Array(game._shell.shell_stack()).has("MainMenu.apt"):
+			if _menu_since < 0:
+				_menu_since = Time.get_ticks_msec()
+			if _cloud_busy() and Time.get_ticks_msec() - _menu_since < cloud_wait_ms:
+				return                        # iCloud may be bringing a newer save
 			_looked = true
 			resume()
 	elif game._state == game.State.SCORE:
 		_remove(FILE)
 	elif game._state == game.State.PLAYING:
 		_looked = true
+
+
+func _cloud_busy() -> bool:
+	return cloud != null and is_instance_valid(cloud) and cloud.is_processing() and not cloud.settled
+
+
+## A saved game newer than the battle left off, or "".
+func newer_save(saves: String) -> String:
+	var mine := FileAccess.get_modified_time(folder.path_join(FILE))
+	if cloud != null and is_instance_valid(cloud) and cloud.pending > 0:
+		return "%d on the way from iCloud" % cloud.pending
+	if saves == "":
+		return ""
+	for name in DirAccess.get_files_at(saves):
+		if name.ends_with(".obfmesave") and FileAccess.get_modified_time(saves.path_join(name)) > mine:
+			return name
+	return ""
 
 
 func resume() -> void:
@@ -88,6 +115,17 @@ func resume() -> void:
 		_remove(FILE)
 		return
 	if not FileAccess.file_exists(file):
+		return
+	var saves: String = game._save_flow.save_dir()
+	var newer := newer_save(saves)
+	if newer != "":
+		print("PHONE not back where you left off: newer save ", newer)
+		if saves != "":
+			var when := FileAccess.get_modified_time(file)
+			var kept := saves.path_join(NAME + ".obfmesave")
+			if DirAccess.rename_absolute(file, kept) == OK and ClassDB.class_has_method("AptMenuPlayer", "phone_set_modified"):
+				ClassDB.class_call_static("AptMenuPlayer", "phone_set_modified", kept, when)   # listed when it was played
+		_remove(FILE)
 		return
 	resuming = true
 	DirAccess.rename_absolute(file, trying)

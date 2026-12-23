@@ -88,6 +88,8 @@ func _enter_tree() -> void:
 	if OS.has_feature("ios"):
 		_cloud = CloudSaves.new()
 		add_child(_cloud)
+		if _left_off != null:
+			_left_off.cloud = _cloud
 		_no_crash_notice.call_deferred()
 
 

@@ -19,6 +19,8 @@ var _record := OS.get_user_data_dir().path_join("icloud-saves.json")
 var _thread: Thread = null
 var _wait := 3.0
 var _looking := false
+var settled := false                    # looked once with nothing still on its way from iCloud (or there is no iCloud)
+var pending := 0                        # saves iCloud has named but not brought here yet, at the last look
 
 
 func _ready() -> void:
@@ -48,6 +50,7 @@ func _process(delta: float) -> void:
 			_looking = false
 			if str(answer) == "":
 				print("PHONE iCloud: none (the app was signed without it)")
+				settled = true
 				set_process(false)
 				return
 			cloud = str(answer).path_join("Saves")
@@ -57,6 +60,10 @@ func _process(delta: float) -> void:
 			_save_record()
 			if str(answer) != "":
 				print("PHONE iCloud: ", answer)
+			if pending == 0:
+				settled = true
+			elif not settled:
+				_wait = 2.0                     # the start waits for what is on its way (phone/left_off.gd)
 	_wait -= delta
 	if _wait <= 0.0:
 		soon(EVERY)
@@ -115,7 +122,11 @@ static func _copy(from: String, to: String) -> bool:
 		return false
 	f.store_buffer(data)
 	f.close()
-	return DirAccess.rename_absolute(to + PART, to) == OK
+	if DirAccess.rename_absolute(to + PART, to) != OK:
+		return false
+	if ClassDB.class_has_method("AptMenuPlayer", "phone_set_modified"):
+		ClassDB.class_call_static("AptMenuPlayer", "phone_set_modified", to, FileAccess.get_modified_time(from))
+	return true
 
 
 static func _other_name(name: String) -> String:
@@ -133,6 +144,7 @@ func _share() -> String:
 	for n in _known: names[n] = true
 	var now := Time.get_unix_time_from_system()
 	var done := PackedStringArray()
+	var waiting := 0
 	for name in names:
 		var mine := local.path_join(name)
 		var theirs := cloud.path_join(name)
@@ -141,6 +153,7 @@ func _share() -> String:
 		if str(there.get(name, "")) == "pending":
 			if ClassDB.class_has_method("AptMenuPlayer", "phone_cloud_fetch"):
 				ClassDB.class_call_static("AptMenuPlayer", "phone_cloud_fetch", theirs)
+			waiting += 1
 			continue                                         # iCloud is bringing it: next time
 		var l: String = FileAccess.get_md5(mine) if here.has(name) else ""
 		var c: String = FileAccess.get_md5(theirs) if there.has(name) else ""
@@ -182,4 +195,5 @@ func _share() -> String:
 			_known.erase(name)
 		else:
 			_known[name] = level
+	pending = waiting
 	return ", ".join(done)

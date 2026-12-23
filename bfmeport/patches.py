@@ -68,6 +68,9 @@ struct WatchApp
 IOS_CLOUD = """#if defined(__APPLE__)
 #include <TargetConditionals.h>
 #endif
+#if !defined(_WIN32)
+#include <utime.h>
+#endif
 #if defined(__APPLE__) && TARGET_OS_IPHONE
 #include <objc/message.h>
 #include <objc/runtime.h>
@@ -116,6 +119,19 @@ bool phoneCloudFetch(const godot::String &path)
 #endif
 	return ok;
 }
+
+// give a copied save the time it was saved, so that the saved games list and the check before resuming (phone/left_off.gd)
+// see when it was made, not when it reached this device
+bool phoneSetModified(const godot::String &path, int64_t unixTime)
+{
+#if defined(_WIN32)
+	return false;
+#else
+	const godot::CharString name = path.utf8();
+	struct utimbuf times{ (time_t)unixTime, (time_t)unixTime };
+	return utime(name.get_data(), &times) == 0;
+#endif
+}
 } // namespace
 """
 # The converter packs each video once, for both games, outside the game folders (BFME_VIDEOS).
@@ -131,7 +147,8 @@ PATCHES = {
         ('	ClassDB::bind_method(D_METHOD("create_a_hero_save_folder", "rotwk_install"), &AptMenuPlayer::create_a_hero_save_folder); // lane CAH-2\n',
          '	ClassDB::bind_method(D_METHOD("create_a_hero_save_folder", "rotwk_install"), &AptMenuPlayer::create_a_hero_save_folder); // lane CAH-2\n'
          '	ClassDB::bind_static_method("AptMenuPlayer", D_METHOD("phone_cloud_folder"), &phoneCloudFolder);\n'
-         '	ClassDB::bind_static_method("AptMenuPlayer", D_METHOD("phone_cloud_fetch", "path"), &phoneCloudFetch);\n'),
+         '	ClassDB::bind_static_method("AptMenuPlayer", D_METHOD("phone_cloud_fetch", "path"), &phoneCloudFetch);\n'
+         '	ClassDB::bind_static_method("AptMenuPlayer", D_METHOD("phone_set_modified", "path", "unix_time"), &phoneSetModified);\n'),
     ],
     "GodotDevice/GodotRetailFileSystem.cpp": [
         (f"userDataFolderOfInstall(rotwkRoot, {DATA}", f"userDataFolderOfInstall(rotwkRoot, {PHONE_DATA}"),

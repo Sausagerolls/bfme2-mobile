@@ -299,6 +299,27 @@ func _cloud() -> void:
 	FileAccess.open(cloud.path_join(".Isengard.obfmesave.icloud"), FileAccess.WRITE).close()
 	pad._share()
 	check("a save iCloud has not brought yet is left for next time", listed.call(pad).has("Isengard.obfmesave"), false)
+	check("and is counted as on its way", [pad.pending, phone.pending], [1, 0])
+
+	# the battle left off on the phone, against the saved games there
+	var keeper: Node = load("res://left_off.gd").new()
+	keeper.folder = root.path_join("phone-data")
+	DirAccess.make_dir_recursive_absolute(keeper.folder)
+	OS.delay_msec(1100)
+	write.call(phone, "Rohan.obfmesave", "older")
+	OS.delay_msec(1100)
+	var f := FileAccess.open(keeper.folder.path_join(keeper.FILE), FileAccess.WRITE)
+	f.store_string("left off")
+	f.close()
+	check("older saves leave the battle to resume", keeper.newer_save(phone.local), "")
+	keeper.cloud = phone
+	phone.pending = 1
+	check("a save still on its way from iCloud does not", keeper.newer_save(phone.local), "1 on the way from iCloud")
+	phone.pending = 0
+	OS.delay_msec(1100)
+	write.call(phone, "Mordor.obfmesave", "from the iPad")
+	check("nor does a newer one", keeper.newer_save(phone.local), "Mordor.obfmesave")
+	keeper.free()
 	for d in devices: d.free()
 
 
