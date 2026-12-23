@@ -300,6 +300,16 @@ def give_to_renewal(app: Path, tool: Path = Path.home() / "Library/Application S
         return False
 
 
+def give_files_to_renewal(files: list[dict], bundle: str, tool: Path = Path.home() / "Library/Application Support/Renewal/renewal.py") -> bool:
+    """The game files too, so that Renewal can install both again if this Mac loses them. It does not take a file twice."""
+    listing = "".join(f"{f['src']}\tgame/{f['dst']}\n" for f in files)
+    try:
+        return not subprocess.run([tool, "files", bundle, "--list"], input=listing, encoding="utf-8", stdout=sys.stdout, stderr=subprocess.STDOUT).returncode
+    except OSError as e:
+        print(f"Renewal did not get the game files: {e}", flush=True)
+        return False
+
+
 def to_iphone(files: list[dict], out: Path, device: str, team: str, bundle: str, renewal: bool = False) -> dict:
     bundle = bundle or f"org.bfmeport.{team.lower()}"     # an identifier belongs to one account, so each needs its own
     app = build_ios_app(out, team, bundle, device)
@@ -332,6 +342,8 @@ def to_iphone(files: list[dict], out: Path, device: str, team: str, bundle: str,
     result = {"opened": opened.returncode == 0, "trust": untrusted, "copied": len(missing), "bundle": bundle, "icloud": has_icloud(app)}
     if renewal:
         result["renewal"] = give_to_renewal(app)
+        if result["renewal"]:
+            give_files_to_renewal(files, bundle)
     until = expiry(app)
     if until:
         result["until"] = until.date().isoformat()
