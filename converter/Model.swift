@@ -147,7 +147,7 @@ final class Model: ObservableObject {
         destination = nil
         if goal == .iphone {
             args += ["--device", phoneID, "--team", teamID]
-            if renewal, Model.hasRenewal { args.append("--renewal") }
+            args.append(renewal && Model.hasRenewal ? "--renewal" : "--no-renewal")
             if let id = ProcessInfo.processInfo.environment["BFME_BUNDLE_ID"] { args += ["--bundle-id", id] }
         } else if goal == .android {
             args += ["--device", androidID]

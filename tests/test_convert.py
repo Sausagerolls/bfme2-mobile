@@ -11,7 +11,7 @@ from unittest import mock
 
 from bfmeport import install_android
 from bfmeport.app import explain
-from bfmeport.convert import Checked, batches, empty_ipa, find_games, give_to_renewal, steps, to_android
+from bfmeport.convert import Checked, batches, empty_ipa, find_games, give_files_to_renewal, give_to_renewal, steps, to_android
 from bfmeport.errors import BuildError, InstallError
 from bfmeport.ipa import BLOCK, Ipa, TooLarge
 from bfmeport.phone import POLICIES as POLICY_COPY, load_policy, on_disk, plan_files
@@ -241,6 +241,18 @@ class Renewal(unittest.TestCase):
                 tool.chmod(0o755)
                 with mock.patch("sys.stdout", open(Path(t) / "log", "w")):
                     self.assertEqual(give_to_renewal(Path("x.app"), tool), code == 0)
+
+    @unittest.skipIf(sys.platform == "win32", "Renewal and iPhone installs need a Mac")
+    def test_the_game_files_are_listed_with_their_place_on_the_phone(self):
+        with tempfile.TemporaryDirectory() as t:
+            tool, got = Path(t) / "renewal.py", Path(t) / "got"
+            files = [{"src": Path("/games/BFME é/INI.big"), "dst": "bfme2/ini.big"}]
+            self.assertFalse(give_files_to_renewal(files, "a.b", tool))         # not installed
+            tool.write_text(f'#!/bin/sh\n[ "$*" = "files a.b --list" ] && cat > "{got}"\n')
+            tool.chmod(0o755)
+            with mock.patch("sys.stdout", open(Path(t) / "log", "w")):
+                self.assertTrue(give_files_to_renewal(files, "a.b", tool))
+            self.assertEqual(got.read_text(encoding="utf-8"), "/games/BFME é/INI.big\tgame/bfme2/ini.big\n")
 
 
 class Plan(unittest.TestCase):

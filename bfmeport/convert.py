@@ -291,12 +291,25 @@ def batches(files: list[dict]) -> list[list[dict]]:
     return out
 
 
-def give_to_renewal(app: Path, tool: Path = Path.home() / "Library/Application Support/Renewal/renewal.py") -> bool:
+RENEWAL = Path.home() / "Library/Application Support/Renewal/renewal.py"
+
+
+def give_to_renewal(app: Path, tool: Path = RENEWAL) -> bool:
     """Renewal keeps the app and installs it again before it expires. The install itself is done, so a failure only gets a line in the log."""
     try:
         return not subprocess.run([tool, "add", app], stdout=sys.stdout, stderr=subprocess.STDOUT).returncode
     except OSError as e:
         print(f"Renewal did not get a copy: {e}", flush=True)
+        return False
+
+
+def give_files_to_renewal(files: list[dict], bundle: str, tool: Path = RENEWAL) -> bool:
+    """The game files too, so that Renewal can install both again if this Mac loses them. It does not take a file twice."""
+    listing = "".join(f"{f['src']}\tgame/{f['dst']}\n" for f in files)
+    try:
+        return not subprocess.run([tool, "files", bundle, "--list"], input=listing, encoding="utf-8", stdout=sys.stdout, stderr=subprocess.STDOUT).returncode
+    except OSError as e:
+        print(f"Renewal did not get the game files: {e}", flush=True)
         return False
 
 
@@ -332,6 +345,8 @@ def to_iphone(files: list[dict], out: Path, device: str, team: str, bundle: str,
     result = {"opened": opened.returncode == 0, "trust": untrusted, "copied": len(missing), "bundle": bundle, "icloud": has_icloud(app)}
     if renewal:
         result["renewal"] = give_to_renewal(app)
+        if result["renewal"]:
+            give_files_to_renewal(files, bundle)
     until = expiry(app)
     if until:
         result["until"] = until.date().isoformat()
@@ -507,7 +522,7 @@ def run(a) -> dict:
         return to_ipa(files, out, a.dest.resolve())
     if a.to == "android":
         return to_android(files, out, a.device)
-    return to_iphone(files, out, a.device, a.team, a.bundle_id, a.renewal)
+    return to_iphone(files, out, a.device, a.team, a.bundle_id, RENEWAL.exists() if a.renewal is None else a.renewal)
 
 
 def main(a) -> int:
