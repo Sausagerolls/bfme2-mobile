@@ -231,6 +231,7 @@ class EmptyApp(unittest.TestCase):
 
 
 class Renewal(unittest.TestCase):
+    @unittest.skipIf(sys.platform == "win32", "Renewal and iPhone installs need a Mac")
     def test_a_failure_does_not_stop_the_install(self):
         with tempfile.TemporaryDirectory() as t:
             tool = Path(t) / "renewal.py"
