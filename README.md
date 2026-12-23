@@ -43,6 +43,10 @@ Give it your installed game folders, copied from the PC, or `bfme-game-files.tar
 With a free account, Apple stops the app from opening after 7 days. Plug the phone in and press Install again: it is quick,
 and saved games stay. The `.ipa` leaves the cutscenes in a separate folder, because AltStore cannot open files over 4 GB.
 
+**Keep it from expiring.** An app you build yourself stops opening when its signing profile or certificate runs out, after a year with a
+paid Apple developer account. Install [Renewal](https://github.com/Sausagerolls/renewal), a free tool for the Mac, and leave
+**Keep it from expiring with Renewal** on. It gets a copy of the app and installs it again in time.
+
 What it makes contains your game files, so do not share it. The rest of this page is for doing the same by hand.
 
 ## BFME Converter for Windows
@@ -242,6 +246,11 @@ game files with `--game game/bfme2 --rotwk game/rotwk`.
 
 For a virtual phone (x86_64, Android 15), build with the target `android-emulator`. Adding `--play` to the
 `app` command makes an app that runs the menu test by itself.
+
+## Related projects
+
+- [Generals Launcher](https://github.com/Sausagerolls/generals-launcher): Command & Conquer Generals and Zero Hour on iPhone, iPad, Android and Mac
+- [Renewal](https://github.com/Sausagerolls/renewal): keeps the iPhone and iPad apps you built yourself from expiring
 
 ## Privacy
 

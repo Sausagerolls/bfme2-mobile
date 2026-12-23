@@ -47,6 +47,7 @@ def main() -> int:
     c.add_argument("--device", default="", help="iphone, android: its identifier")
     c.add_argument("--team", default="", help="iphone: your Apple Team ID")
     c.add_argument("--bundle-id", default="", help="iphone: the app's identifier; one is made from your team if left out")
+    c.add_argument("--renewal", action="store_true", help="iphone: give Renewal (github.com/Sausagerolls/renewal) a copy, so the app does not expire")
     c.add_argument("--out", type=Path, default=Path("out"))
     n = sub.add_parser("android-phones", help="list the Android phones connected by USB (used by the converter)")
     n.add_argument("--get", action="store_true", help="first fetch Android's adb from Google, whose licence you accept by using it")

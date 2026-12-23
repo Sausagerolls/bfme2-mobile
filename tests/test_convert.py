@@ -11,7 +11,7 @@ from unittest import mock
 
 from bfmeport import install_android
 from bfmeport.app import explain
-from bfmeport.convert import Checked, batches, empty_ipa, find_games, steps, to_android
+from bfmeport.convert import Checked, batches, empty_ipa, find_games, give_to_renewal, steps, to_android
 from bfmeport.errors import BuildError, InstallError
 from bfmeport.ipa import BLOCK, Ipa, TooLarge
 from bfmeport.phone import POLICIES as POLICY_COPY, load_policy, on_disk, plan_files
@@ -228,6 +228,18 @@ class EmptyApp(unittest.TestCase):
                 (app / "INI.big").write_bytes(INI)
                 with self.assertRaisesRegex(BuildError, "game file in the app"):
                     empty_ipa(Path(t))
+
+
+class Renewal(unittest.TestCase):
+    def test_a_failure_does_not_stop_the_install(self):
+        with tempfile.TemporaryDirectory() as t:
+            tool = Path(t) / "renewal.py"
+            self.assertFalse(give_to_renewal(Path("x.app"), tool))              # not installed
+            for code in (0, 1):
+                tool.write_text(f'#!/bin/sh\n[ "$1 $2" = "add x.app" ] || exit 2\nexit {code}\n')
+                tool.chmod(0o755)
+                with mock.patch("sys.stdout", open(Path(t) / "log", "w")):
+                    self.assertEqual(give_to_renewal(Path("x.app"), tool), code == 0)
 
 
 class Plan(unittest.TestCase):
